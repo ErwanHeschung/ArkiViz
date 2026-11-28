@@ -1,0 +1,20 @@
+# .github/workflows/arkiviz.yml in a MEMBER repo, committed on its arkiviz branch (in .arkiviz/,
+# since a push runs the workflow file of the branch that was pushed). Tells the workspace to rebuild.
+name: Tell the architecture site
+on:
+  push:
+    branches: [arkiviz, "arkiviz-on/**"]
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch to the workspace
+        env:
+          GH_TOKEN: ${{ secrets.ARKIVIZ_DISPATCH_TOKEN }}   # fine-grained, on the workspace repo: contents read+write
+          WORKSPACE_REPO: acme/architecture                  # owner/name of the workspace repo
+          REF: ${{ github.ref_name }}
+        run: |
+          # arkiviz -> the default branch's site; arkiviz-on/<branch> -> that branch's site.
+          branch=""
+          [ "$REF" != "arkiviz" ] && branch="${REF#arkiviz-on/}"
+          gh api "repos/$WORKSPACE_REPO/dispatches" -f event_type=arkiviz -f "client_payload[branch]=$branch"

@@ -12,13 +12,28 @@ import {
 export interface LoadOptions {
   /** Use a local checkout for these repos instead of what the workspace says: `{ payments: '../payments' }`. */
   local?: Record<string, string>;
+  /** Build the site for this branch: git repos use `arkiviz-on/<branch>` when it exists, `arkiviz` otherwise. */
+  branch?: string;
+}
+
+/** Where a branch's model lives in a code repo. (`arkiviz/<branch>` can't exist next to `arkiviz`: git refs are paths.) */
+export const branchRef = (branch: string) => `arkiviz-on/${branch}`;
+
+/** A code repo keeps its model in the .arkiviz/ worktree (see `arkiviz init`); find it from the repo root too. */
+export function modelDir(dir: string): string {
+  if (existsSync(join(dir, 'model.yaml')) || existsSync(join(dir, 'arkiviz.yaml'))) return dir;
+  return existsSync(join(dir, '.arkiviz', 'model.yaml')) ? join(dir, '.arkiviz') : dir;
 }
 
 /**
  * A dir is a repo (model.yaml) or a workspace (arkiviz.yaml). A workspace brings its repos:
  * local paths, git remotes (fetched into .arkiviz/repos/), or slices it describes in repos/<name>.yaml.
  */
-export async function load(dirs: string[], opts: LoadOptions = {}): Promise<{ graph: Graph; flows: FlowModel[]; issues: Issue[]; dirs: string[] }> {
+export async function load(
+  dirs: string[],
+  opts: LoadOptions = {},
+): Promise<{ graph: Graph; flows: FlowModel[]; issues: Issue[]; dirs: string[]; repos: Record<string, { ref: string; commit?: string }> }> {
+  const repos: Record<string, { ref: string; commit?: string }> = {};
   const slices: Slice[] = [];
   const issues: Issue[] = [];
   const flowFiles: { file: string; scope: string }[] = [];
@@ -27,7 +42,7 @@ export async function load(dirs: string[], opts: LoadOptions = {}): Promise<{ gr
   let workspace: Workspace | undefined;
   // Each source: a model file, the dir its refs resolve against, and the repo name the workspace expects there.
   const queue: { file: string; dir: string; expect?: string }[] = dirs.map((d) => {
-    const dir = resolve(d);
+    const dir = modelDir(resolve(d));
     return { dir, file: join(dir, existsSync(join(dir, 'arkiviz.yaml')) ? 'arkiviz.yaml' : 'model.yaml') };
   });
   const seen = new Set<string>();
@@ -47,7 +62,7 @@ export async function load(dirs: string[], opts: LoadOptions = {}): Promise<{ gr
     if (isWorkspace) {
       workspace = doc as Workspace;
       for (const [name, repo] of Object.entries(workspace.repos ?? {})) {
-        const at = where(src.dir, name, repo, opts.local?.[name], issues);
+        const at = where(src.dir, name, repo, opts.local?.[name], opts.branch, issues, repos);
         if (at) queue.push({ ...at, expect: name });
       }
     } else slices.push(doc as Slice);
@@ -70,20 +85,37 @@ export async function load(dirs: string[], opts: LoadOptions = {}): Promise<{ gr
     flows.push(checked.flow);
     issues.push(...checked.issues);
   }
-  return { graph: built.graph, flows, issues, dirs: [...seen].map((f) => dirname(f)) };
+  return { graph: built.graph, flows, issues, dirs: [...seen].map((f) => dirname(f)), repos };
 }
 
 /** Where a workspace repo's model lives. Null (with an issue) when it can't be had; its refs then show as stubs. */
-function where(wsDir: string, name: string, repo: Repo, local: string | undefined, issues: Issue[]): { file: string; dir: string } | null {
+function where(
+  wsDir: string,
+  name: string,
+  repo: Repo,
+  local: string | undefined,
+  branch: string | undefined,
+  issues: Issue[],
+  repos: Record<string, { ref: string; commit?: string }>,
+): { file: string; dir: string } | null {
   const scope = join(wsDir, 'arkiviz.yaml');
-  const atDir = (dir: string) => ({ dir, file: join(dir, 'model.yaml') });
+  const atDir = (d: string) => {
+    const dir = modelDir(d);
+    return { dir, file: join(dir, 'model.yaml') };
+  };
   if (local) return atDir(resolve(local));
   if (repo.path) return atDir(resolve(wsDir, repo.path));
   if (repo.git) {
+    // The branch's own model if it has one, else the main one. A model kept in code branches (branch: set) follows the branch itself.
+    const main = repo.branch ?? 'arkiviz';
+    const wanted = branch ? (repo.branch ? branch : branchRef(branch)) : undefined;
     try {
-      return atDir(fetchRepo(wsDir, name, repo.git, repo.branch ?? 'arkiviz'));
+      const ref = wanted && wanted !== main && hasBranch(repo.git, wanted) ? wanted : main;
+      const dir = fetchRepo(wsDir, name, repo.git, ref);
+      repos[name] = { ref, commit: headOf(dir) };
+      return atDir(dir);
     } catch (e) {
-      const branch = repo.branch ?? 'arkiviz';
+      const branch = main;
       const why = gitError(e);
       const hint = /not found in upstream|Remote branch .* not found/i.test(why)
         ? `it has no ${branch} branch; run arkiviz init there, or set branch: to where its model.yaml lives`
@@ -96,6 +128,18 @@ function where(wsDir: string, name: string, repo: Repo, local: string | undefine
   if (existsSync(described)) return { dir: wsDir, file: described };
   issues.push({ severity: 'error', scope, message: `${name}: give a path, a git remote, or describe it in repos/${name}.yaml` });
   return null;
+}
+
+function hasBranch(url: string, branch: string): boolean {
+  return execFileSync('git', ['ls-remote', '--heads', '--', url, `refs/heads/${branch}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() !== '';
+}
+
+function headOf(dir: string): string | undefined {
+  try {
+    return execFileSync('git', ['-C', dir, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    return undefined;
+  }
 }
 
 // ponytail: fetched once per process; `arkiviz dev` sees new commits on its next start.
@@ -174,17 +218,22 @@ function resolvePayloads(relations: Relation[] | undefined, dir: string, file: s
 
 /** Load and package as model.json content for the viewer. */
 export async function loadModelFile(dirs: string[], opts: LoadOptions = {}): Promise<ModelFile> {
-  const { graph, flows, issues, dirs: all } = await load(dirs, opts);
+  const { graph, flows, issues, dirs: all, repos } = await load(dirs, opts);
+  const first = modelDir(resolve(dirs[0]!));
+  const branch = opts.branch ?? currentBranch(first);
   return toModelFile(graph, flows, issues, {
     builtAt: new Date().toISOString(),
-    commit: commitOf(dirs[0]!),
+    commit: headOf(first),
     sources: [...new Set(all.map((d) => basename(d)))],
+    ...(branch ? { branch } : {}),
+    ...(Object.keys(repos).length ? { repos } : {}),
   });
 }
 
-function commitOf(dir: string): string | undefined {
+function currentBranch(dir: string): string | undefined {
   try {
-    return execFileSync('git', ['-C', dir, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    const b = execFileSync('git', ['-C', dir, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return b === 'HEAD' ? undefined : b; // detached
   } catch {
     return undefined; // not a git checkout
   }

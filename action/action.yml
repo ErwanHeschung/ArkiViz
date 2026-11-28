@@ -1,0 +1,51 @@
+name: ArkiViz site
+description: Build the architecture site for one branch and publish it to GitHub Pages, next to the other branches.
+inputs:
+  workspace:
+    description: The folder holding arkiviz.yaml (or a single repo's model).
+    default: .
+  branch:
+    description: The branch to build. Repos use their arkiviz-on/<branch> model when they have one.
+    required: true
+  default-branch:
+    description: The branch the root of the site opens on, and that other branches are compared with.
+    default: ${{ github.event.repository.default_branch }}
+  pages-branch:
+    description: The branch GitHub Pages serves.
+    default: gh-pages
+  remove:
+    description: "true to take the branch off the site (its branch was deleted)."
+    default: "false"
+  token:
+    description: A token that can read the member repos (private repos on github.com). The default token only reads this one.
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 26
+    - name: Install ArkiViz
+      shell: bash
+      run: |
+        cd "$GITHUB_ACTION_PATH/.."
+        npm ci --no-audit --no-fund
+        npm run build -w @arkiviz/viewer
+    - name: Let git read the member repos
+      if: inputs.token != ''
+      shell: bash
+      env:
+        TOKEN: ${{ inputs.token }}
+      run: |
+        git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "https://github.com/"
+        git config --global --add url."https://x-access-token:${TOKEN}@github.com/".insteadOf "git@github.com:"
+    - name: Build and publish
+      shell: bash
+      env:
+        ARKIVIZ: ${{ github.action_path }}/../packages/cli/main.ts
+        WORKSPACE: ${{ inputs.workspace }}
+        BRANCH: ${{ inputs.branch }}
+        DEFAULT_BRANCH: ${{ inputs.default-branch }}
+        PAGES_BRANCH: ${{ inputs.pages-branch }}
+        REMOVE: ${{ inputs.remove }}
+      run: bash "$GITHUB_ACTION_PATH/publish.sh"

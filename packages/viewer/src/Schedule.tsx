@@ -1,5 +1,5 @@
 import { CornerRightDown, Play, Route, X } from 'lucide-react';
-import { ancestry, dependents, flowsThrough, type Edge, type FlowModel, type Graph } from '@arkiviz/core';
+import { ancestry, dependents, flowsThrough, type Diff, type Edge, type FlowModel, type Graph } from '@arkiviz/core';
 import { Payload } from './Payload.tsx';
 import { childCount, ownerOf, subline, tagsOf } from './model.ts';
 import s from './Schedule.module.css';
@@ -15,12 +15,15 @@ interface Props {
   impactOn: boolean;
   onImpact: () => void;
   onClose: () => void;
+  diff: Diff | null;
+  /** The branch the changes are counted against. */
+  base?: string;
 }
 
 const inside = (g: Graph, id: string, root: string) => ancestry(g, id).includes(root);
 
 /** The circuit schedule: everything the panel knows about one plate. */
-export function Schedule({ graph, id, flows, onPlay, onTrace, onGo, onDescend, impactOn, onImpact, onClose }: Props) {
+export function Schedule({ graph, id, flows, onPlay, onTrace, onGo, onDescend, impactOn, onImpact, onClose, diff, base }: Props) {
   const e = graph.elements.get(id);
   if (!e) return null;
   const calls = graph.relations.filter((r) => inside(graph, r.from, id) && !inside(graph, r.to, id));
@@ -51,6 +54,8 @@ export function Schedule({ graph, id, flows, onPlay, onTrace, onGo, onDescend, i
       ) : (
         e.desc && <p className={s.desc}>{e.desc}</p>
       )}
+
+      {diff?.elements.get(id) && <Changed change={diff.elements.get(id)!} base={base ?? 'the default branch'} />}
 
       <dl className={s.rows}>
         <dt>Level</dt>
@@ -138,6 +143,24 @@ export function Schedule({ graph, id, flows, onPlay, onTrace, onGo, onDescend, i
       <Relations title="Calls" items={calls.map((r) => ({ ref: r.to, r }))} name={name} onGo={onGo} />
       <Relations title="Called by" items={calledBy.map((r) => ({ ref: r.from, r }))} name={name} onGo={onGo} />
     </aside>
+  );
+}
+
+function Changed({ change, base }: { change: NonNullable<ReturnType<Diff['elements']['get']>>; base: string }) {
+  return (
+    <section className={s.changed} data-change={change.change}>
+      <p className={s.changedTitle}>
+        {change.change === 'added' ? `Added on this branch (not on ${base})` : change.change === 'removed' ? `Removed on this branch (still on ${base})` : `Changed since ${base}`}
+      </p>
+      {change.fields.map((f) => (
+        <p key={f.field} className={s.changedField}>
+          <span className={s.changedName}>{f.field}</span>
+          {f.before !== undefined && <del>{f.before}</del>}
+          {f.before !== undefined && f.after !== undefined && ' → '}
+          {f.after !== undefined ? <ins>{f.after}</ins> : <span className={s.none}> removed</span>}
+        </p>
+      ))}
+    </section>
   );
 }
 

@@ -1,6 +1,7 @@
 import { memo, type CSSProperties } from 'react';
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import { Maximize2 } from 'lucide-react';
+import type { Change } from '@arkiviz/core';
 import { KIND, Outline } from './kinds.tsx';
 import { Steps, type StepMark } from './Track.tsx';
 import type { Dir } from './layout.ts';
@@ -23,6 +24,11 @@ export type PlateData = {
   step?: boolean;
   /** Numbers of the flow steps that happen inside this plate on this level. */
   steps?: StepMark[];
+  /** Against the default branch: this plate's own change, and how many changes sit inside it. */
+  change?: Change;
+  changedInside?: number;
+  /** Showing changes and nothing changed here: step back. */
+  quiet?: boolean;
   dim: boolean;
   order: number;
   w: number;
@@ -33,6 +39,7 @@ export type PlateData = {
 export type PlateNode = Node<PlateData, 'plate'>;
 
 const FRINGE = { to: 'To', from: 'From', both: 'To / from' };
+const WORD: Record<Change, string> = { added: 'Added', removed: 'Removed', changed: 'Changed' };
 
 export const Plate = memo(function Plate({ data }: NodeProps<PlateNode>) {
   const { look, lamp, kind } = data;
@@ -48,6 +55,8 @@ export const Plate = memo(function Plate({ data }: NodeProps<PlateNode>) {
       data-lamp={lamp}
       data-dim={data.dim || undefined}
       data-step={data.step || undefined}
+      data-change={data.change}
+      data-quiet={data.quiet || undefined}
       style={{ width: data.w, height: data.h, '--i': data.order, transitionDelay: `calc(var(--step) * ${data.distance ?? 0})` } as CSSProperties}
     >
       <Handle type="target" position={data.dir === 'RIGHT' ? Position.Left : Position.Top} className={s.handle} isConnectable={false} />
@@ -67,6 +76,13 @@ export const Plate = memo(function Plate({ data }: NodeProps<PlateNode>) {
         )}
         <span className={s.sub}>{data.sub}</span>
       </span>
+      {(data.change || data.changedInside) && (
+        <span className={s.changeBadge} data-change={data.change ?? 'inside'}>
+          {data.change && WORD[data.change]}
+          {data.change && data.changedInside ? ' · ' : ''}
+          {data.changedInside ? `${data.changedInside} inside` : ''}
+        </span>
+      )}
       {lamp === 'occupied' && data.distance !== undefined && (
         <span className={s.distance} title={`${data.distance} hop${data.distance > 1 ? 's' : ''} from the selection on this level`}>
           D{data.distance}

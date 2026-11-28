@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Minus, Plus, Scan } from 'lucide-react';
 import { Background, BackgroundVariant, ReactFlow, type FitViewOptions, type ReactFlowInstance } from '@xyflow/react';
 import '@xyflow/react/dist/base.css';
-import { dependents, project, type FlowStep, type Graph, type View } from '@arkiviz/core';
+import { ancestry, dependents, project, type Change, type Diff, type FlowStep, type Graph, type View } from '@arkiviz/core';
 import { childCount, subline } from './model.ts';
 import { edgeKey, labelOf, layout, PLATE_H, plateWidth, TILE, type Placed } from './layout.ts';
 import { Plate, type Lamp, type PlateNode } from './Plate.tsx';
@@ -23,6 +23,8 @@ interface Props {
   mode: Mode;
   /** A flow or path being played: steps up to `at` are lit, `at` brightest. */
   play: { steps: FlowStep[]; at: number } | null;
+  /** What this branch changes against the default one, when showing changes. */
+  diff: Diff | null;
   /** The line whose details are open (its edge key). */
   line: string | null;
   /** The schedule or the player takes the right edge (or the bottom on phones). */
@@ -35,12 +37,34 @@ interface Props {
 
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-export function Panel({ graph, view, selected, mode, play, line, side, matches, onSelect, onLine, onDescend }: Props) {
+export function Panel({ graph, view, selected, mode, play, line, side, diff, matches, onSelect, onLine, onDescend }: Props) {
   const [placed, setPlaced] = useState<{ key: string; at: Placed } | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const [ready, setReady] = useState(0); // bumps once the camera has settled on a level
   const rf = useRef<ReactFlowInstance<PlateNode, TrackEdge> | null>(null);
   const viewKey = view.focus ?? '';
+
+  // Changes: each element's own, how many changed below it, and each line's (from the relations it merges).
+  const changes = useMemo(() => {
+    if (!diff) return null;
+    const inside = new Map<string, number>();
+    for (const id of diff.elements.keys()) for (const a of ancestry(graph, id).slice(1)) inside.set(a, (inside.get(a) ?? 0) + 1);
+    for (const i of diff.relations.keys()) {
+      const r = graph.relations[i]!;
+      // A changed relation counts inside the lowest element holding both ends.
+      const up = ancestry(graph, r.to);
+      const holder = ancestry(graph, r.from).find((a) => up.includes(a));
+      if (holder) inside.set(holder, (inside.get(holder) ?? 0) + 1);
+      for (const a of holder ? ancestry(graph, holder).slice(1) : []) inside.set(a, (inside.get(a) ?? 0) + 1);
+    }
+    const line = (rels: number[]): Change | undefined => {
+      const cs = rels.map((i) => diff.relations.get(i)?.change);
+      if (cs.every((c) => c === 'added')) return 'added';
+      if (cs.every((c) => c === 'removed')) return 'removed';
+      return cs.some(Boolean) ? 'changed' : undefined;
+    };
+    return { inside, line };
+  }, [graph, diff]);
 
   const plates = useMemo(() => {
     const inbound = new Set(view.edges.map((e) => e.to));
@@ -256,7 +280,20 @@ export function Panel({ graph, view, selected, mode, play, line, side, matches, 
       measured: { width: p.w, height: p.h },
       draggable: false,
       ariaLabel: `${p.name}, ${p.sub}${p.inside ? `, ${p.inside} inside, press Enter to open` : ''}`,
-      data: { ...p, dir: placed.at.dir, order, open: () => open(id), lamp: l?.lamp ?? 'off', distance: l?.distance, step: !!l?.step, steps: l?.steps, dim: (lit.active && !l) || !matches(id) },
+      data: {
+        ...p,
+        dir: placed.at.dir,
+        order,
+        open: () => open(id),
+        lamp: l?.lamp ?? 'off',
+        distance: l?.distance,
+        step: !!l?.step,
+        steps: l?.steps,
+        change: diff?.elements.get(id)?.change,
+        changedInside: changes?.inside.get(id),
+        quiet: !!changes && !diff!.elements.has(id) && !changes.inside.has(id),
+        dim: (lit.active && !l) || !matches(id),
+      },
     };
   });
 
@@ -265,6 +302,7 @@ export function Panel({ graph, view, selected, mode, play, line, side, matches, 
     const route = placed.at.edges.get(key);
     if (!route) return [];
     const l = lit.edges.get(key);
+    const change = changes?.line(e.relations);
     return [
       {
         id: key,
@@ -283,6 +321,8 @@ export function Panel({ graph, view, selected, mode, play, line, side, matches, 
           steps: l?.steps,
           ways: l?.ways,
           payload: e.relations.some((i) => graph.relations[i]?.payload),
+          change,
+          quiet: !!changes && !change,
           open: () => onLine(key),
           distance: l?.distance ?? 0,
           dim: (lit.active && !l) || !matches(e.from) || !matches(e.to),
@@ -316,6 +356,7 @@ export function Panel({ graph, view, selected, mode, play, line, side, matches, 
       </ReactFlow>
       {!phone && (
         <Legend
+          changes={!!diff}
           kinds={new Set([...plates.values()].map((p) => p.kind))}
           lines={
             new Set<LineKind>([

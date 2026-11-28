@@ -1,16 +1,33 @@
-import { ancestry, children, fromModelFile, type Element, type Graph, type ModelFile } from '@arkiviz/core';
+import { ancestry, children, fromModelFile, type BranchEntry, type Element, type Graph, type ModelFile } from '@arkiviz/core';
 
 export interface Model {
   file: ModelFile;
   graph: Graph;
+  /** The site's branches, when it has several (branches.json next to this branch's folder). */
+  branches: BranchEntry[];
+  /** The default branch's model, to show what this branch changes. Absent on the default branch itself. */
+  base?: { name: string; graph: Graph };
 }
 
 export async function fetchModel(): Promise<Model> {
-  const res = await fetch('./model.json', { cache: 'no-store' });
-  if (!res.ok) throw new Error(`model.json answered ${res.status}`);
-  const file = (await res.json()) as ModelFile;
+  const file = await json<ModelFile>('./model.json');
+  if (!file) throw new Error('model.json could not be read');
   file.flows ??= []; // model.json written before flows existed
-  return { file, graph: fromModelFile(file) };
+  const branches = (await json<BranchEntry[]>('../branches.json').catch(() => null)) ?? [];
+  const main = branches.find((b) => b.default);
+  let base: Model['base'];
+  if (main && main.name !== file.meta.branch) {
+    // ponytail: a failed base fetch just means no diff; say so in the desk if people miss it
+    const other = await json<ModelFile>(`../${main.dir}/model.json`).catch(() => null);
+    if (other) base = { name: main.name, graph: fromModelFile(other) };
+  }
+  return { file, graph: fromModelFile(file), branches, ...(base ? { base } : {}) };
+}
+
+async function json<T>(url: string): Promise<T | null> {
+  const res = await fetch(url, { cache: 'no-store' });
+  if (!res.ok || !res.headers.get('content-type')?.includes('json')) return null;
+  return (await res.json()) as T;
 }
 
 /** Owner and tags are inherited down the tree. */

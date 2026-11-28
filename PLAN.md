@@ -138,10 +138,10 @@ relations:
 - [x] Viewer: the landscape already shows one plate per repo; Repos filter beside Tags and Owners. Grouping the landscape by owner (team lanes) is left for when a real landscape gets crowded.
 
 ### M4 — Branches and deploy
-- `arkiviz init`: orphan `arkiviz` branch + `.arkiviz/` worktree + `.gitignore` entry.
-- Shallow fetch of each repo's `arkiviz` branch.
-- `core/diff.ts` + viewer diff mode (added / removed / changed), branch switcher via `branches.json`.
-- `action/`: build workspace → GitHub Pages, one subfolder per branch; member repos trigger via `repository_dispatch`, nightly fallback.
+- [x] `arkiviz init`: orphan `arkiviz` branch (created, or the existing local/remote one) checked out at `.arkiviz/`, a starter `model.yaml`, `.arkiviz/` added to `.gitignore`. Commands find `.arkiviz/model.yaml` from the repo root.
+- [x] Branch models: a feature branch's model lives on `arkiviz-on/<branch>` (git can't hold `arkiviz/<x>` next to `arkiviz`). `build --branch B` fetches each repo's `arkiviz-on/B` when it exists, `arkiviz` otherwise (`B` itself when the repo sets `branch:`); `meta.repos` records each ref and commit.
+- [x] `core/diff.ts` (`compare`: added / removed / changed elements and relations, field-level, removed parts kept drawable; repos not loaded on one side don't count). Viewer: Changes mode on any non-default branch (outline colour + word, unchanged parts step back, "N inside" on containers, what-changed in the schedule, a changes list on the desk), branch switcher from `branches.json`. `dev --compare <dir>` for local work.
+- [x] `arkiviz publish` + `action/` (composite: build, then commit the branch's folder into `gh-pages` with retries; `remove` on branch delete), example workflows for the workspace (push, delete, `repository_dispatch`, nightly) and for member repos (dispatch on push to `arkiviz` / `arkiviz-on/**`). Tested locally against a bare remote; a real Pages run needs a sandbox repo.
 
 ### M5 — Agent loop (cost-optimized)
 - **Deterministic gate**, $0 for most PRs: imports, HTTP/queue/DB clients, dependency manifests, Docker/k8s/infra, URL env vars, top-level dirs added/removed. Globs overridable in the manifest.

@@ -36,6 +36,11 @@
 }
 [data-kind='external'] > .swatch, [data-kind='stub'] > .swatch { border-style: dashed; background: var(--fringe); }
 
+/* Change swatches: the outline a changed plate gets. */
+.change { width: 20px; height: 14px; border: 2px solid var(--diff-change); border-radius: 4px; background: var(--surface); }
+.change[data-change='added'] { border-color: var(--diff-add); }
+.change[data-change='removed'] { border-color: var(--diff-del); border-style: dashed; background: var(--fringe); }
+
 /* Mini lines, same strokes as Track.module.css. */
 .line { flex: none; overflow: visible; }
 .rail { fill: none; stroke: var(--line); stroke-width: 1.75; stroke-linecap: round; }

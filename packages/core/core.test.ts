@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildGraph, checkFlow, dependents, Flow, flowsThrough, inline, path, resolveSide, Slice, view, walk, type View } from './index.ts';
+import { buildGraph, checkFlow, compare, tally, dependents, Flow, flowsThrough, inline, path, resolveSide, Slice, view, walk, type View } from './index.ts';
 
 const payments = Slice.parse({
   system: 'payments',
@@ -208,4 +208,41 @@ test('workspace actors are top-level people; their relations start in the worksp
   assert.deepEqual(issues, []);
   assert.equal(graph.elements.get('workspace:customer')?.kind, 'person');
   assert.deepEqual(edges(view(graph, null)), ['payments -> payments:stripe', 'web -> payments', 'workspace:customer -> web']);
+});
+
+test('compare: added, removed and changed elements and relations, removed ones kept to draw', () => {
+  const base = buildGraph([payments, web]).graph;
+  const next = Slice.parse({
+    system: 'payments',
+    containers: {
+      api: { components: { checkout: { desc: 'Takes the card' } } }, // ledger removed, checkout described
+      db: { kind: 'database' },
+      cache: { kind: 'cache' }, // added
+    },
+    externals: { stripe: {} },
+    relations: [
+      { from: 'api.checkout', to: 'db', label: 'SQL' }, // added
+      { from: 'api.checkout', to: 'stripe', label: 'charge' }, // was async
+    ],
+  });
+  const head = buildGraph([next, web]).graph;
+  const { graph, diff } = compare(base, head);
+  const el = Object.fromEntries([...diff.elements].map(([id, d]) => [id, d.change]));
+  assert.deepEqual(el, { 'payments:api.checkout': 'changed', 'payments:cache': 'added', 'payments:api.ledger': 'removed' });
+  assert.deepEqual(diff.elements.get('payments:api.checkout')!.fields, [{ field: 'desc', after: 'Takes the card' }]);
+  assert.ok(graph.elements.has('payments:api.ledger'), 'removed elements stay drawable');
+  const rel = [...diff.relations].map(([i, d]) => `${d.change} ${graph.relations[i]!.from} -> ${graph.relations[i]!.to}`).sort();
+  assert.deepEqual(rel, [
+    'added payments:api.checkout -> payments:db',
+    'changed payments:api.checkout -> payments:stripe',
+    'removed payments:api.checkout -> payments:api.ledger',
+    'removed payments:api.ledger -> payments:db',
+  ]);
+  assert.deepEqual(diff.relations.get(graph.relations.findIndex((r) => r.to === 'payments:stripe'))!.fields, [{ field: 'kind', before: 'async' }]);
+  assert.deepEqual(tally(diff), { added: 2, removed: 3, changed: 2 });
+  assert.equal(compare(base, base).diff.elements.size + compare(base, base).diff.relations.size, 0);
+  // payments not loaded on one side: nothing in it counts as added or removed.
+  const webOnly = buildGraph([web]).graph;
+  assert.deepEqual([...compare(base, webOnly).diff.elements.keys()], []);
+  assert.deepEqual([...compare(webOnly, base).diff.elements.keys()], []);
 });

@@ -19,6 +19,19 @@
 @keyframes fade { from { opacity: 0; } }
 .head { fill: var(--line); transition: fill var(--step) linear; transition-delay: inherit; }
 
+/* Changes against the default branch (lit states below still win). */
+.track[data-quiet], .label[data-quiet] { opacity: 0.4; }
+.track[data-change] { --diff: var(--diff-change); }
+.track[data-change='added'] { --diff: var(--diff-add); }
+.track[data-change='removed'] { --diff: var(--diff-del); }
+.track[data-change] .rail { stroke: var(--diff); stroke-width: 2.5; }
+.track[data-change] .head { fill: var(--diff); }
+.track[data-change='removed'] .rail { stroke-dasharray: 4 4; animation: none; }
+.track[data-change='removed'] .flow { display: none; }
+.label[data-change='added'] { border-color: var(--diff-add); }
+.label[data-change='removed'] { border-color: var(--diff-del); text-decoration: line-through; }
+.label[data-change='changed'] { border-color: var(--diff-change); }
+
 /* Traffic: small dots running the way the call goes; events travel slower, further apart. */
 .flow {
   fill: none;

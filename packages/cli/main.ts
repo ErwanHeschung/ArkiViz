@@ -6,12 +6,19 @@ import { parseArgs } from 'node:util';
 import type { Issue } from '@arkiviz/core';
 import { load, loadModelFile } from './load.ts';
 import { query } from './query.ts';
+import { init } from './init.ts';
+import { publish } from './publish.ts';
 
 const USAGE = `arkiviz <command> <dir...>
 
-  check <dir...>            validate model.yaml in each dir
+  init [dir]                set a code repo up: orphan arkiviz branch checked out in .arkiviz/
+  check <dir...>            validate the model in each dir
   build <dir...> -o <out>   validate, then write the site (viewer + model.json) to <out>
+    --branch <name>         the site for this branch: repos use arkiviz-on/<name> when they have it
   dev <dir...>              open the viewer on these dirs, reloading on every save
+    --compare <dir>         show what changed against the model in <dir> (another branch's checkout)
+  publish <built> --site <dir> --branch <name> [--default <name>] [--remove]
+                            put a built branch into a multi-branch site (GitHub Pages), listed in branches.json
   query <what> <args> [--in <dir>]... [--json]
     element <id>            what it is, what it calls, what calls it, flows through it
     dependents <id>         everything that depends on it, with distance
@@ -34,6 +41,11 @@ const { positionals, values } = parseArgs({
     json: { type: 'boolean', default: false },
     pick: { type: 'string', multiple: true, default: [] },
     local: { type: 'string', multiple: true, default: [] },
+    branch: { type: 'string' },
+    compare: { type: 'string' },
+    site: { type: 'string' },
+    default: { type: 'string' },
+    remove: { type: 'boolean', default: false },
   },
 });
 const local = Object.fromEntries(
@@ -46,14 +58,30 @@ const local = Object.fromEntries(
     return [l.slice(0, at), l.slice(at + 1)];
   }),
 );
-const [command, ...dirs] = positionals;
+const [command, ...given] = positionals;
+// init and dev work on the current dir by default.
+const dirs = given.length || !['init', 'dev'].includes(command ?? '') ? given : ['.'];
 
-if (!command || !['check', 'build', 'dev', 'query'].includes(command) || dirs.length === 0) {
+if (!command || !['init', 'check', 'build', 'dev', 'query', 'publish'].includes(command) || (dirs.length === 0 && command !== 'publish')) {
   console.error(USAGE);
   process.exit(2);
 }
 
-if (command === 'query') {
+if (command === 'init') {
+  try {
+    for (const line of init(dirs[0]!)) console.log(line);
+  } catch (e) {
+    console.error(`✘ ${(e as Error).message}`);
+    process.exit(1);
+  }
+} else if (command === 'publish') {
+  if (!values.site || !values.branch || (!values.remove && !dirs[0])) {
+    console.error('publish <built> --site <dir> --branch <name> [--default <name>] [--remove]');
+    process.exit(2);
+  }
+  const entries = publish(values.site, values.branch, { built: dirs[0], defaultBranch: values.default, remove: values.remove });
+  console.log(`${values.remove ? 'removed' : 'published'} ${values.branch}; the site lists ${entries.map((e) => e.name).join(', ') || 'no branch'}`);
+} else if (command === 'query') {
   const { graph, flows } = await load(values.in, { local });
   const picks = Object.fromEntries(values.pick.map((p) => p.split('=') as [string, string]));
   const out = query(graph, flows, dirs, picks);
@@ -67,12 +95,13 @@ if (command === 'query') {
   const viewer = resolve(import.meta.dirname, '../viewer');
   process.env.ARKIVIZ_DIRS = JSON.stringify(dirs.map((d) => resolve(d)));
   process.env.ARKIVIZ_LOCAL = JSON.stringify(Object.fromEntries(Object.entries(local).map(([k, v]) => [k, resolve(v)])));
+  if (values.compare) process.env.ARKIVIZ_COMPARE = resolve(values.compare);
   const { createServer } = await import('vite');
   const server = await createServer({ root: viewer, configFile: join(viewer, 'vite.config.ts') });
   await server.listen();
   server.printUrls();
 } else {
-  const model = await loadModelFile(dirs, { local });
+  const model = await loadModelFile(dirs, { local, branch: values.branch });
   report(model.issues, `${model.elements.length} elements, ${model.relations.length} relations`);
   if (model.issues.some((i) => i.severity === 'error')) process.exit(1);
 

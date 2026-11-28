@@ -1,0 +1,30 @@
+# .github/workflows/arkiviz.yml in the WORKSPACE repo (the one with arkiviz.yaml).
+# One site per branch on GitHub Pages (Settings → Pages → Deploy from a branch → gh-pages, / root).
+name: Architecture site
+on:
+  push:                                   # the workspace itself changed, on any branch
+    branches-ignore: [gh-pages]
+  delete:                                 # a branch was deleted: take its site down
+  repository_dispatch:
+    types: [arkiviz]                      # a member repo's model changed (see repo.yml)
+  schedule:
+    - cron: "17 3 * * *"                  # nightly: catch anything a dispatch missed
+  workflow_dispatch:
+permissions:
+  contents: write                         # push the gh-pages branch
+concurrency:
+  group: arkiviz-pages                    # one publish at a time
+  cancel-in-progress: false
+jobs:
+  site:
+    if: github.event_name != 'delete' || github.event.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ErwanHeschung/ArkiViz/action@main
+        with:
+          # A dispatch names the branch whose model changed; otherwise the branch that was pushed or deleted.
+          branch: ${{ github.event_name == 'delete' && github.event.ref || github.event.client_payload.branch || github.ref_name }}
+          remove: ${{ github.event_name == 'delete' }}
+          # Needed only when member repos are private: a token (fine-grained, contents: read) for them.
+          token: ${{ secrets.ARKIVIZ_READ_TOKEN }}

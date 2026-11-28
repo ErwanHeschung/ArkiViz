@@ -4,3 +4,4 @@ export * from './lift.ts';
 export * from './query.ts';
 export * from './payload.ts';
 export * from './flow.ts';
+export * from './diff.ts';

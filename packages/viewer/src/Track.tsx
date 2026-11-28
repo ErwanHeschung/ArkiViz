@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import { EdgeLabelRenderer, type Edge, type EdgeProps } from '@xyflow/react';
+import type { Change } from '@arkiviz/core';
 import type { Lamp } from './Plate.tsx';
 import s from './Track.module.css';
 
@@ -19,6 +20,9 @@ export type TrackData = {
   ways?: { fwd: boolean; back: boolean };
   /** Some relation on this line says what it carries. */
   payload: boolean;
+  /** Against the default branch. */
+  change?: Change;
+  quiet?: boolean;
   open: () => void;
   /** The played step travels against the line's direction (a reply, an event reaching its consumer). */
   reverse?: boolean;
@@ -77,7 +81,7 @@ export const Track = memo(function Track({ id, data }: EdgeProps<TrackEdge>) {
   const d = trackPath(data.points);
   const delay = { transitionDelay: `calc(var(--step) * ${data.distance})` };
   return (
-    <g className={s.track} data-lamp={data.lamp === 'off' ? undefined : data.lamp} data-dim={data.dim || undefined} data-async={data.async || undefined} data-reverse={data.reverse || undefined} style={delay}>
+    <g className={s.track} data-lamp={data.lamp === 'off' ? undefined : data.lamp} data-dim={data.dim || undefined} data-async={data.async || undefined} data-reverse={data.reverse || undefined} data-change={data.change} data-quiet={data.quiet || undefined} style={delay}>
       {/* pathLength=1 lets solid lines draw themselves in; dashed async lines fade in instead. */}
       <path id={id} d={d} className={s.rail} pathLength={data.async ? undefined : 1} />
       <path d={d} className={s.flow} />
@@ -89,6 +93,8 @@ export const Track = memo(function Track({ id, data }: EdgeProps<TrackEdge>) {
             className={`${s.label} nodrag nopan`}
             data-lamp={data.lamp}
             data-dim={data.dim || undefined}
+            data-change={data.change}
+            data-quiet={data.quiet || undefined}
             style={{ transform: `translate(-50%, -50%) translate(${data.label.x}px, ${data.label.y}px)` }}
             onClick={data.open}
             aria-label={`Line: ${data.text}${data.payload ? ', with payload' : ''}`}

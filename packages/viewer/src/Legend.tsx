@@ -15,7 +15,7 @@ const LINES: Record<LineKind, string> = {
 };
 
 /** The key: the kinds and line types on this level, drawn the way the panel draws them. */
-export function Legend({ kinds, lines }: { kinds: Set<string>; lines: Set<LineKind> }) {
+export function Legend({ kinds, lines, changes }: { kinds: Set<string>; lines: Set<LineKind>; changes?: boolean }) {
   const shown = Object.entries(KIND).filter(([id]) => kinds.has(id));
   if (!shown.length) return null;
   return (
@@ -30,6 +30,16 @@ export function Legend({ kinds, lines }: { kinds: Set<string>; lines: Set<LineKi
           </li>
         ))}
       </ul>
+      {changes && (
+        <ul className={s.group}>
+          {(['added', 'removed', 'changed'] as const).map((c) => (
+            <li key={c} className={s.row}>
+              <span className={s.change} data-change={c} aria-hidden />
+              {c === 'added' ? 'Added' : c === 'removed' ? 'Removed' : 'Changed'}
+            </li>
+          ))}
+        </ul>
+      )}
       {lines.size > 0 && (
         <ul className={s.group}>
           {(Object.keys(LINES) as LineKind[])

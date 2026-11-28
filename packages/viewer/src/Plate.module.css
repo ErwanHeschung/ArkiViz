@@ -113,6 +113,22 @@
 
 .inside { position: absolute !important; top: -10px; left: 14px; display: flex; }
 .inside > span { margin-left: 0; }
+/* Changes against the default branch: outline colour + a word, never colour alone. */
+.plate[data-quiet] { opacity: 0.5; }
+.plate[data-change] { --diff: var(--diff-change); }
+.plate[data-change='added'] { --diff: var(--diff-add); }
+.plate[data-change='removed'] { --diff: var(--diff-del); }
+.plate[data-change] .shape [data-part='body'], .plate[data-change] .shape [data-part='accent'] { stroke: var(--diff); stroke-width: 2.5; }
+.plate[data-change='removed'] .shape [data-part='body'], .plate[data-change='removed'] .shape [data-part='accent'] { stroke-dasharray: 5 4; fill: var(--fringe); }
+.plate[data-change='removed'] .name { text-decoration: line-through; text-decoration-thickness: 1.5px; }
+.plate[data-change='removed'] .text { opacity: 0.75; }
+.changeBadge {
+  position: absolute !important; top: -10px; right: 14px; padding: 2px 6px; border-radius: 3px;
+  background: var(--diff, var(--surface)); color: #fff;
+  font-size: var(--text-xs); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap;
+}
+.changeBadge[data-change='inside'] { background: var(--surface); color: var(--ink); border: 1px solid var(--ink-2); }
+:root[data-theme='dark'] .changeBadge:not([data-change='inside']) { color: #0b0e0d; }
 .distance { position: absolute !important; top: -9px; right: 14px; padding: 2px 5px; border-radius: 3px; background: var(--lamp-occupied); color: #fff; font-size: var(--text-xs); font-weight: 700; letter-spacing: 0.04em; }
 
 /* Open: zoom into what is inside. Always visible, so nobody has to guess the double-click. */

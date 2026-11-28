@@ -58,6 +58,14 @@
   --lamp-white: #ffffff;
   --lamp-off: #59625c;
 
+  /* changes against the default branch: always with a word (Added / Removed / Changed) */
+  --diff-add: #1f8a4c;
+  --diff-del: #c4384a;
+  --diff-change: #2f6fc0;
+  --desk-diff-add: #4cc27f;
+  --desk-diff-del: #f0707f;
+  --desk-diff-change: #6ea4f0;
+
   --font: 'Archivo Variable', system-ui, sans-serif;
   --mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, monospace;
   --text-xs: 0.6875rem;
@@ -97,6 +105,9 @@
   --shadow-lift: 0 2px 4px rgb(0 0 0 / 0.45), 0 14px 32px rgb(0 0 0 / 0.45);
   --surface: #161b19;
   --kind-strength: 60%; /* lift the codes so they read on the night panel */
+  --diff-add: #4cc27f;
+  --diff-del: #f0707f;
+  --diff-change: #6ea4f0;
   --desk: #0f1311;
   --desk-raised: #181e1b;
   --desk-rule: #262e2a;

@@ -124,13 +124,30 @@ export function buildGraph(slices: Slice[], workspace?: Workspace): { graph: Gra
   return { graph: { elements, relations }, issues };
 }
 
+/** One entry of a site's branches.json (written by `arkiviz publish`): which folder holds which branch. */
+export interface BranchEntry {
+  name: string;
+  dir: string;
+  default?: true;
+  builtAt?: string;
+  commit?: string;
+}
+
 /** model.json, the contract between `arkiviz build` and the viewer. */
 export interface ModelFile {
   elements: Element[];
   relations: Edge[];
   flows: FlowModel[];
   issues: Issue[];
-  meta: { builtAt: string; commit?: string; sources: string[] };
+  meta: {
+    builtAt: string;
+    commit?: string;
+    sources: string[];
+    /** The branch this site shows. */
+    branch?: string;
+    /** Where each fetched repo's model came from on this build. */
+    repos?: Record<string, { ref: string; commit?: string }>;
+  };
 }
 
 export function toModelFile(g: Graph, flows: FlowModel[], issues: Issue[], meta: ModelFile['meta']): ModelFile {

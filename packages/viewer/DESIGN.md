@@ -309,6 +309,9 @@ Takes the schedule's place (same sheet; 46vh bottom sheet on phones). Title + "F
 ### Line sheet and payloads
 The line sheet (same sheet) lists each relation a line merges: FROM → TO links, label, async tag, payload. A payload is a stack of native `<details>` (Request / Response / Message, schema title in mono at the right), each a ruled field tree: mono field name, type in Ink 2 (enums as `a | b`, arrays as `T[]`, format after a dot), "optional" in italics, description below, nested fields indented behind a 1px rule; the contract ref sits at the bottom in mono. Only the first side starts open, and only on wide screens.
 
+### Branches and changes
+A branch switcher on the desk (GitBranch icon + branch name; popover lists every branch with "default", build age and commit) when the site has several. On a non-default branch, a **Changes** button (GitCompare + `+a −r ~c` in the desk change colours) opens: "Compared with <default>", a "Show changes on the panel" switch (URL `diff=0` when off), and every change as a row (UPPERCASE word in its colour, name, changed fields) that jumps to it. On the panel: Added = 2.5px Diff Add outline, Removed = dashed Diff Del outline on the fringe fill with the name struck through, Changed = 2.5px Diff Change outline, each with a small uppercase word badge on the top-right of the outline; a container with changes below carries a neutral "N inside" badge; lines take the same colours (removed dashed, no traffic, label struck through); everything unchanged drops to 50% (lines 40%). Lit states (route, impact, flow) still win over change colours. The schedule opens with a bordered "Changed since <default>" box listing each field as struck-through before → underlined after. The key adds an Added / Removed / Changed group in changes mode.
+
 ### Find
 Modal dialog on the desk layer: 52px input, results show NAME, kind line and id; the active row gets an amber dot. Arrow keys and Enter.
 
@@ -344,3 +347,4 @@ Easing: `cubic-bezier(0.16, 1, 0.3, 1)` throughout; lamps step linear.
 - **Don't** add a second typeface; names are Archivo condensed caps, ids are mono.
 - **Don't** hide Open behind double-click only; the Open button is always visible on elements with an inside.
 - **Don't** open a new kind of overlay for a new detail: flows, paths and lines all use the schedule sheet.
+- **Don't** show a change by colour alone: every added / removed / changed mark carries its word.

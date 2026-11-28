@@ -1,9 +1,17 @@
-import { Download, Maximize2, Moon, Route, Search, Sun } from 'lucide-react';
-import type { FlowModel, Issue, ModelFile } from '@arkiviz/core';
+import { Download, GitBranch, GitCompare, Maximize2, Moon, Route, Search, Sun } from 'lucide-react';
+import { tally, type BranchEntry, type Diff, type FlowModel, type Graph, type Issue, type ModelFile } from '@arkiviz/core';
 import s from './Desk.module.css';
 
 interface Props {
   file: ModelFile;
+  branches: BranchEntry[];
+  /** The default branch, when this one is compared with it. */
+  base?: string;
+  diff: Diff | null;
+  graph: Graph;
+  showChanges: boolean;
+  onShowChanges: (on: boolean) => void;
+  onReveal: (id: string) => void;
   impactOf: string | null;
   playing: string | null;
   notice: string | null;
@@ -60,6 +68,8 @@ export function Desk(p: Props) {
             </div>
           </>
         )}
+        <Branches branches={p.branches} current={p.file.meta.branch ?? p.branches.find((b) => b.dir === '')?.name} />
+        {p.base && <Changes {...p} base={p.base} />}
         <span className={s.filters}>
           <FilterSwitch name="Tags" values={p.tags} on={p.filter.tags} onToggle={(v) => p.onFilter('tags', v)} />
           <FilterSwitch name="Owners" values={p.owners} on={p.filter.owners} onToggle={(v) => p.onFilter('owners', v)} />
@@ -119,6 +129,103 @@ export function Desk(p: Props) {
   );
 }
 
+/** Every branch the site has; each is its own folder next to this one. */
+function Branches({ branches, current }: { branches: BranchEntry[]; current?: string }) {
+  // Dev's --compare poses as a branch (dir __compare) but has no page of its own.
+  const real = branches.filter((b) => !b.dir.startsWith('__'));
+  if (real.length < 2 && !branches.some((b) => b.dir.startsWith('__'))) return null;
+  return (
+    <>
+      <button className={s.button} popoverTarget="branches" aria-label={`Branch ${current ?? ''}, switch branch`}>
+        <GitBranch size={15} strokeWidth={1.75} aria-hidden />
+        <span className={s.branchName}>{current ?? 'branch'}</span>
+      </button>
+      <div id="branches" popover="auto" className={s.pop}>
+        <p className={s.popTitle}>Switch branch</p>
+        {real.map((b) => (
+          <a
+            key={b.name}
+            className={s.item}
+            href={b.name === current ? undefined : new URL(`../${b.dir}/${location.search}`, location.href).href}
+            aria-current={b.name === current ? 'page' : undefined}
+          >
+            <span className={s.flowItem}>
+              <span>
+                {b.name}
+                {b.default && <span className={s.flowDesc}> · default</span>}
+              </span>
+              {b.builtAt && <span className={s.flowDesc}>built {relative(b.builtAt)}{b.commit ? ` · ${b.commit}` : ''}</span>}
+            </span>
+          </a>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** What this branch changes against the default one: counts, a switch, and the list to jump to. */
+function Changes(p: Props & { base: string }) {
+  const t = p.diff ? tally(p.diff) : null;
+  const name = (id: string) => p.graph.elements.get(id)?.name ?? id;
+  const word = { added: 'Added', removed: 'Removed', changed: 'Changed' } as const;
+  return (
+    <>
+      <button className={s.button} popoverTarget="changes" data-on={p.showChanges || undefined} aria-label={`Changes against ${p.base}`}>
+        <GitCompare size={15} strokeWidth={1.75} aria-hidden />
+        <span className={s.wide}>Changes</span>
+        {t && (
+          <span className={s.tally}>
+            <span data-change="added">+{t.added}</span>
+            <span data-change="removed">−{t.removed}</span>
+            <span data-change="changed">~{t.changed}</span>
+          </span>
+        )}
+      </button>
+      <div id="changes" popover="auto" className={s.pop}>
+        <p className={s.popTitle}>Compared with {p.base}</p>
+        <label className={s.item}>
+          <input type="checkbox" checked={p.showChanges} onChange={(e) => p.onShowChanges(e.target.checked)} />
+          Show changes on the panel
+        </label>
+        {p.diff && p.diff.elements.size + p.diff.relations.size === 0 && <p className={s.popLine}>Same model as {p.base}.</p>}
+        {p.diff &&
+          [...p.diff.elements].map(([id, c]) => (
+            <button
+              key={id}
+              className={s.item}
+              onClick={(e) => {
+                (e.currentTarget.closest('[popover]') as HTMLElement).hidePopover();
+                p.onReveal(id);
+              }}
+            >
+              <span className={s.changeWord} data-change={c.change}>{word[c.change]}</span>
+              {name(id)}
+              {c.fields.length > 0 && <span className={s.flowDesc}>{c.fields.map((f) => f.field).join(', ')}</span>}
+            </button>
+          ))}
+        {p.diff &&
+          [...p.diff.relations].map(([i, c]) => {
+            const r = p.graph.relations[i]!;
+            return (
+              <button
+                key={`r${i}`}
+                className={s.item}
+                onClick={(e) => {
+                  (e.currentTarget.closest('[popover]') as HTMLElement).hidePopover();
+                  p.onReveal(r.from);
+                }}
+              >
+                <span className={s.changeWord} data-change={c.change}>{word[c.change]}</span>
+                {name(r.from)} → {name(r.to)}
+                {r.label && <span className={s.flowDesc}>{r.label}</span>}
+              </button>
+            );
+          })}
+      </div>
+    </>
+  );
+}
+
 function FilterSwitch({ name, values, on, onToggle }: { name: string; values: string[]; on: Set<string>; onToggle: (v: string) => void }) {
   const id = `filter-${name.toLowerCase()}`;
   return (
@@ -173,6 +280,13 @@ function Status({ file, warnings }: { file: ModelFile; warnings: Issue[] }) {
           {file.elements.filter((e) => !e.stub).length} elements, {file.relations.length} relations
         </p>
         <Described file={file} />
+        {file.meta.repos &&
+          Object.entries(file.meta.repos).map(([name, r]) => (
+            <p key={name} className={s.popLine}>
+              {name} from <code>{r.ref}</code>
+              {r.commit && <> at <code>{r.commit}</code></>}
+            </p>
+          ))}
         {warnings.length === 0 && <p className={s.popLine}>Every referenced repo is loaded.</p>}
         {warnings.map((w, i) => (
           <p key={i} className={s.popLine} data-warn>

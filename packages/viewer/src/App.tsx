@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { ArrowUp } from 'lucide-react';
 import { toPng, toSvg } from 'html-to-image';
-import { children, project, view as viewOf, WORKSPACE } from '@arkiviz/core';
+import { children, compare, project, view as viewOf, WORKSPACE } from '@arkiviz/core';
 import { fetchModel, ownerOf, tagsOf, type Model } from './model.ts';
 import { Panel, type Mode } from './Panel.tsx';
 import { Desk } from './Desk.tsx';
@@ -25,6 +25,8 @@ interface Place {
   path: string | null;
   /** An open line, by its key on the current level. */
   line: string | null;
+  /** On a branch other than the default: show what it changes (on unless turned off). */
+  diff: boolean;
   step: number;
   picks: Record<string, string>;
 }
@@ -42,6 +44,7 @@ function readUrl(): Place {
     flow: q.get('flow'),
     path: q.get('path'),
     line: q.get('line'),
+    diff: q.get('diff') !== '0',
     step: Math.max(0, Number(q.get('step') ?? 1) - 1) || 0,
     picks,
   };
@@ -55,6 +58,7 @@ function writeUrl(p: Place, push: boolean) {
   if (p.flow) q.set('flow', p.flow);
   if (p.path) q.set('path', p.path);
   if (p.line) q.set('line', p.line);
+  if (!p.diff) q.set('diff', '0');
   if ((p.flow || p.path) && p.step) q.set('step', String(p.step + 1));
   for (const [k, v] of Object.entries(p.picks)) q.append('pick', `${k}:${v}`);
   const url = `${location.pathname}${q.size ? `?${q}` : ''}`;
@@ -97,7 +101,9 @@ export function App() {
     return () => removeEventListener('popstate', back);
   }, []);
 
-  const graph = model?.graph;
+  // Showing changes: draw head and base together (removed parts stay drawable), marked by what changed.
+  const cmp = useMemo(() => (model?.base && place.diff ? compare(model.base.graph, model.graph) : null), [model, place.diff]);
+  const graph = cmp?.graph ?? model?.graph;
   // A stale or hand-typed URL falls back to the landscape.
   const focus = graph && place.focus && graph.elements.has(place.focus) ? place.focus : null;
   const sel = graph && place.sel && graph.elements.has(place.sel) ? place.sel : null;
@@ -255,6 +261,7 @@ export function App() {
         mode={sel && !play ? place.mode : 'explore'}
         play={play ? { steps: play.steps, at } : null}
         line={openLine ? place.line : null}
+        diff={cmp?.diff ?? null}
         side={!!(play || sel || openLine)}
         matches={matches}
         onSelect={(id) => go({ sel: id, line: null })}
@@ -331,11 +338,20 @@ export function App() {
           impactOn={place.mode === 'impact'}
           onImpact={() => go({ mode: place.mode === 'impact' ? 'explore' : 'impact' })}
           onClose={() => go({ sel: null, mode: 'explore' })}
+          diff={cmp?.diff ?? null}
+          base={model.base?.name}
         />
       )}
 
       <Desk
         file={model.file}
+        branches={model.branches}
+        base={model.base?.name}
+        diff={cmp?.diff ?? null}
+        graph={graph}
+        showChanges={place.diff}
+        onShowChanges={(on) => go({ diff: on })}
+        onReveal={reveal}
         impactOf={place.mode === 'impact' && sel && !play ? graph.elements.get(sel)!.name : null}
         playing={play?.name ?? null}
         notice={notice}

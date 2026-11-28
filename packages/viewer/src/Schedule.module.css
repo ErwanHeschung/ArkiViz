@@ -26,6 +26,14 @@
 
 .desc { margin: 14px 0 0; font-size: var(--text-lg); line-height: 1.5; max-width: 60ch; }
 
+.changed { margin-top: 14px; padding: 10px 12px; border: 1.5px solid var(--diff-change); border-radius: 3px; background: var(--surface); }
+.changed[data-change='added'] { border-color: var(--diff-add); }
+.changed[data-change='removed'] { border-color: var(--diff-del); border-style: dashed; }
+.changedTitle { margin: 0; font-size: var(--text-sm); font-weight: 650; }
+.changedField { margin: 6px 0 0; font-size: var(--text-md); line-height: 1.45; }
+.changedName { display: inline-block; min-width: 52px; margin-right: 6px; color: var(--ink-2); font-size: var(--text-xs); font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; }
+.changedField del { color: var(--ink-2); text-decoration-color: var(--diff-del); }
+.changedField ins { text-decoration: underline; text-decoration-color: var(--diff-add); text-underline-offset: 3px; }
 .rows { display: grid; grid-template-columns: 76px 1fr; margin: 18px 0 0; border-top: 1px solid var(--track); }
 .rows dt, .rows dd { margin: 0; padding: 8px 0; border-bottom: 1px solid var(--schedule-rule); font-size: var(--text-md); line-height: 1.35; }
 .rows dt { color: var(--ink-2); font-weight: 600; font-stretch: 86%; letter-spacing: 0.06em; text-transform: uppercase; font-size: var(--text-xs); padding-top: 10px; }
