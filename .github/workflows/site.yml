@@ -1,0 +1,24 @@
+# The example's architecture site, one folder per branch, through this repo's own action: ArkiViz checks itself.
+# Served by GitHub Pages from the gh-pages branch (Settings → Pages → Deploy from a branch → gh-pages, / root).
+name: Example site
+on:
+  push:
+    branches-ignore: [gh-pages]
+  delete:
+  workflow_dispatch:
+permissions:
+  contents: write                         # push gh-pages
+concurrency:
+  group: arkiviz-pages                    # one publish at a time
+  cancel-in-progress: false
+jobs:
+  site:
+    if: github.event_name != 'delete' || github.event.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./action
+        with:
+          workspace: examples/shop/workspace
+          branch: ${{ github.event_name == 'delete' && github.event.ref || github.ref_name }}
+          remove: ${{ github.event_name == 'delete' }}
