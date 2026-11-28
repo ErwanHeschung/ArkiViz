@@ -1,0 +1,21 @@
+system: observability
+name: Observability
+desc: Collects what every service reports and shows it
+owner: opentelemetry-demo
+containers:
+  collector: { kind: gateway, tech: OpenTelemetry Collector, desc: "Takes in every trace, metric and log, and sends each where it's kept" }
+  jaeger: { kind: database, tech: Jaeger, desc: Stores traces and shows them }
+  prometheus: { kind: database, tech: Prometheus, desc: Stores metrics }
+  opensearch: { kind: database, tech: OpenSearch, desc: Stores logs }
+  grafana: { kind: ui, tech: Grafana, desc: "Dashboards over metrics, traces and logs" }
+  opamp-server: { kind: service, tech: OpAMP (Go), desc: Watches the collector's health and configuration }
+relations:
+  - { from: collector, to: jaeger, label: traces (OTLP) }
+  - { from: collector, to: prometheus, label: metrics (OTLP) }
+  - { from: collector, to: opensearch, label: logs }
+  - { from: collector, to: opamp-server, label: health and config (OpAMP) }
+  - { from: collector, to: "shop:astronomy-db", label: reads database stats }
+  - { from: collector, to: "shop:frontend-proxy", label: checks the store answers (httpcheck) }
+  - { from: grafana, to: prometheus, label: queries metrics }
+  - { from: grafana, to: jaeger, label: queries traces }
+  - { from: grafana, to: opensearch, label: queries logs }

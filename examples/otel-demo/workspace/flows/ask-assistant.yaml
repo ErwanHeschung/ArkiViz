@@ -1,0 +1,14 @@
+name: Ask the shopping assistant
+desc: A question in the chat becomes model calls and shop actions (compose.agent.yaml)
+actor: shopper
+steps:
+  - { from: shopper, to: "shop:frontend-proxy", label: /chat }
+  - { from: "shop:frontend-proxy", to: "assistant:chatbot", label: the chat window }
+  - { from: "assistant:chatbot", to: "assistant:agent", label: the question }
+  - { from: "assistant:agent", to: "assistant:llm", label: what should I do? }
+  - { from: "assistant:agent", to: "assistant:mcp", label: "a tool call, e.g. search products" }
+  - { from: "assistant:mcp", to: "shop:frontend-proxy", label: GET /api/products }
+  - { from: "shop:frontend-proxy", to: "shop:frontend", label: /api }
+  - { from: "shop:frontend", to: "shop:product-catalog", label: ListProducts }
+  - { from: "assistant:agent", to: "assistant:llm", label: "the answer, from the tool's result" }
+  - { from: "assistant:agent", to: "assistant:chatbot", label: the answer }

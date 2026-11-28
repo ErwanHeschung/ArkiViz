@@ -1,0 +1,21 @@
+# Optional: started with compose.agent.yaml.
+system: assistant
+name: Shopping assistant
+desc: A chat that answers questions about the store and acts on it, through an LLM
+owner: opentelemetry-demo
+tags: [optional]
+containers:
+  chatbot: { kind: ui, tech: Python (Gradio), desc: The chat window }
+  agent: { kind: service, tech: "Python (FastAPI, LangGraph)", desc: Turns a question into answers and shop actions }
+  mcp: { kind: service, tech: Python (FastMCP), desc: The shop's actions as tools a model can call (MCP) }
+externals:
+  llm: { desc: "Any OpenAI-compatible model server (LLM_BASE_URL)" }
+relations:
+  - { from: chatbot, to: agent, label: "POST a prompt (HTTP)" }
+  - { from: agent, to: llm, label: chat completions }
+  - { from: agent, to: mcp, label: tool calls (MCP) }
+  - { from: mcp, to: "shop:frontend-proxy", label: "the store's /api (products, cart, checkout)" }
+  - { from: agent, to: "flags:flagd", label: reads flags }
+  - { from: chatbot, to: "observability:opamp-server", label: reports its health (OpAMP) }
+  # Every service sends its telemetry: one line from the system rather than one per service.
+  - { from: "assistant:", to: "observability:collector", label: "traces, metrics, logs (OTLP)", kind: async }

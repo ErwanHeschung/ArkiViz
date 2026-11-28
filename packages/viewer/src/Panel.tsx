@@ -237,6 +237,21 @@ export function Panel({ graph, view, selected, mode, play, line, side, diff, mat
     nodes: phone && start ? [{ id: start }] : undefined,
   };
 
+  /**
+   * Frame the level at reading size. One too big to fit starts from its top left, where its entry points are,
+   * instead of being cut on every side.
+   */
+  const frame = (r: ReactFlowInstance<PlateNode, TrackEdge>, duration = 0) => {
+    const box = document.querySelector('.react-flow')!.getBoundingClientRect();
+    const b = r.getNodesBounds(r.getNodes());
+    const [top, left, right, bottom] = [84, 48, 48, 48];
+    const [w, h] = [box.width - left - right, box.height - top - bottom];
+    const zoom = Math.min(fit.maxZoom!, Math.max(fit.minZoom!, Math.min(w / b.width, h / b.height)));
+    const x = b.width * zoom <= w ? left + (w - b.width * zoom) / 2 - b.x * zoom : left - b.x * zoom;
+    const y = b.height * zoom <= h ? top + (h - b.height * zoom) / 2 - b.y * zoom : top - b.y * zoom;
+    return r.setViewport({ zoom, x, y }, { duration });
+  };
+
   /** Fly the camera into a plate, then swap to what is inside it. */
   const open = (id: string) => {
     if (!childCount(graph, id)) return;
@@ -256,13 +271,13 @@ export function Panel({ graph, view, selected, mode, play, line, side, diff, mat
       return;
     }
     const settle = () => setReady((n) => n + 1);
-    r.fitView(fit).then(() => {
+    frame(r).then(() => {
       if (still() || !nav) return settle();
       const v = r.getViewport();
       const box = document.querySelector('.react-flow')!.getBoundingClientRect();
       const k = nav === 'in' ? 0.6 : 1.6;
       r.setViewport({ zoom: v.zoom * k, x: box.width / 2 - (box.width / 2 - v.x) * k, y: box.height / 2 - (box.height / 2 - v.y) * k });
-      r.fitView({ ...fit, duration: 420 }).then(settle);
+      frame(r, 420).then(settle);
     });
   };
 

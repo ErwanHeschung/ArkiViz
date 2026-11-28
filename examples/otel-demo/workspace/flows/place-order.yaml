@@ -1,0 +1,27 @@
+name: Place an order
+desc: What happens between pressing "Place order" and the confirmation email, in the order checkout's PlaceOrder runs it
+actor: shopper
+steps:
+  - { from: shopper, to: "shop:frontend-proxy", label: POST /api/checkout }
+  - { from: "shop:frontend-proxy", to: "shop:frontend", label: forwards to the store's /api }
+  - { from: "shop:frontend", to: "shop:checkout", label: PlaceOrder }
+  - { from: "shop:checkout", to: "shop:cart", label: GetCart, note: What is in the cart }
+  - { from: "shop:cart", to: "shop:cart-store", label: reads the cart }
+  - { from: "shop:checkout", to: "shop:product-catalog", label: GetProduct, note: "Once per item, for its price" }
+  - { from: "shop:product-catalog", to: "shop:astronomy-db", label: reads the product }
+  - { from: "shop:checkout", to: "shop:currency", label: Convert, note: Each price into the shopper's currency }
+  - { from: "shop:checkout", to: "shop:shipping", label: POST /get-quote }
+  - { from: "shop:shipping", to: "shop:quote", label: POST /getquote }
+  - { from: "shop:checkout", to: "shop:payment", label: Charge, note: "The total: items and shipping" }
+  - branch:
+      charged:
+        - { from: "shop:checkout", to: "shop:shipping", label: POST /ship-order, note: Returns the tracking number }
+        - { from: "shop:checkout", to: "shop:cart", label: EmptyCart }
+        - { from: "shop:checkout", to: "shop:email", label: POST /send_order_confirmation }
+        - { from: "shop:checkout", to: "shop:orders", label: order placed, note: Only when Kafka is running (compose.full.yaml) }
+        - { from: "shop:orders", to: "shop:accounting", label: consumes the order }
+        - { from: "shop:accounting", to: "shop:astronomy-db", label: records the order }
+        - { from: "shop:orders", to: "shop:fraud-detection", label: consumes the order }
+        - { from: "shop:checkout", to: "shop:frontend", label: "the order, with its tracking number" }
+      declined:
+        - { from: "shop:checkout", to: "shop:frontend", label: "error: failed to charge card", note: "Turn on the paymentFailure flag to see this path" }

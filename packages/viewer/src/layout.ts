@@ -21,7 +21,9 @@ export interface Placed {
 }
 
 export const edgeKey = (from: string, to: string) => `${from}->${to}`;
-export const labelOf = (labels: string[], count: number) => [labels.join(' · '), count > 1 ? `×${count}` : ''].filter(Boolean).join('  ');
+/** A line's label: up to two of its relations' labels; past that the first and how many more (the line's sheet lists them all). */
+export const labelOf = (labels: string[], count: number) =>
+  labels.length > 2 ? `${labels[0]}  +${count - 1}` : [labels.join(' · '), count > Math.max(labels.length, 1) ? `×${count}` : ''].filter(Boolean).join('  ');
 
 /** Plate widths come in whole tiles. */
 export function plateWidth(name: string, sub: string, desc = ''): number {

@@ -1,0 +1,13 @@
+name: Turn on a failure scenario
+desc: How an operator breaks the store on purpose, then finds the cause in the telemetry
+actor: operator
+steps:
+  - { from: operator, to: "shop:frontend-proxy", label: /feature }
+  - { from: "shop:frontend-proxy", to: "flags:flagd-ui", label: the flags page }
+  - { from: "flags:flagd-ui", to: "flags:flag-file", label: paymentFailure on }
+  - { from: "flags:flagd", to: "flags:flag-file", label: sees the change }
+  - { from: "shop:payment", to: "flags:flagd", label: paymentFailure? yes, note: The next charges fail }
+  - { from: "shop:", to: "observability:collector", label: the failing spans and error logs }
+  - { from: "observability:collector", to: "observability:jaeger", label: traces }
+  - { from: operator, to: "shop:frontend-proxy", label: /jaeger/ui }
+  - { from: "shop:frontend-proxy", to: "observability:jaeger", label: "the traces, with the failed Charge" }

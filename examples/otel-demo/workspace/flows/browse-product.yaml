@@ -1,0 +1,13 @@
+name: Look at a product
+desc: Opening a product page, as the load generator does most often
+actor: shopper
+steps:
+  - { from: shopper, to: "shop:frontend-proxy", label: "GET /product/{id}" }
+  - { from: "shop:frontend-proxy", to: "shop:frontend", label: the page and its /api calls }
+  - { from: "shop:frontend", to: "shop:product-catalog", label: GetProduct }
+  - { from: "shop:product-catalog", to: "shop:astronomy-db", label: reads the product }
+  - { from: "shop:frontend-proxy", to: "shop:image-provider", label: the picture }
+  - { from: "shop:frontend", to: "shop:recommendation", label: ListRecommendations }
+  - { from: "shop:recommendation", to: "shop:product-catalog", label: ListProducts }
+  - { from: "shop:frontend", to: "shop:ad", label: GetAds }
+  - { from: "shop:frontend", to: "shop:currency", label: Convert, note: Prices in the shopper's currency }

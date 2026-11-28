@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build $BRANCH's site and commit it into $PAGES_BRANCH, one folder per branch (see `arkiviz publish`).
-# Runs from the workspace repo's checkout. Needs: ARKIVIZ, WORKSPACE, BRANCH, DEFAULT_BRANCH, PAGES_BRANCH, REMOVE.
+# Runs from the workspace repo's checkout. Needs: ARKIVIZ, WORKSPACE, BRANCH, DEFAULT_BRANCH, PAGES_BRANCH, REMOVE; FOLDER optional.
 set -euo pipefail
 tmp="${RUNNER_TEMP:-$(mktemp -d)}"
 built="$tmp/arkiviz-built"
@@ -23,10 +23,11 @@ for try in 1 2 3; do
     git -C "$site" rm -rqf --ignore-unmatch .
   fi
 
+  out="$site${FOLDER:+/$FOLDER}"
   if [ "$REMOVE" = "true" ]; then
-    node "$ARKIVIZ" publish --site "$site" --branch "$BRANCH" --default "$DEFAULT_BRANCH" --remove
+    node "$ARKIVIZ" publish --site "$out" --branch "$BRANCH" --default "$DEFAULT_BRANCH" --remove
   else
-    node "$ARKIVIZ" publish "$built" --site "$site" --branch "$BRANCH" --default "$DEFAULT_BRANCH"
+    node "$ARKIVIZ" publish "$built" --site "$out" --branch "$BRANCH" --default "$DEFAULT_BRANCH"
   fi
 
   git -C "$site" add -A

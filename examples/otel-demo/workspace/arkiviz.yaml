@@ -1,0 +1,16 @@
+# The OpenTelemetry Demo (https://github.com/open-telemetry/opentelemetry-demo), mapped from its code at 10b10b7.
+# One repo holds every system; we can't add a model to it, so the workspace describes each system in repos/.
+name: OpenTelemetry Demo
+desc: The Astronomy Shop, a polyglot online store built to show OpenTelemetry at work
+repos:
+  shop: {}
+  flags: {}
+  observability: {}
+  assistant: {}
+actors:
+  shopper: { desc: "Someone buying telescopes and accessories, on the web or the phone app" }
+  operator: { desc: "Someone running the demo, switching failure scenarios on and reading the telemetry" }
+relations:
+  - { from: shopper, to: "shop:frontend-proxy", label: browses and buys }
+  - { from: shopper, to: "shop:mobile", label: shops on the phone }
+  - { from: operator, to: "shop:frontend-proxy", label: "opens Grafana, Jaeger, the flags and the load generator" }

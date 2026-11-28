@@ -1,4 +1,5 @@
-# The example's architecture site, one folder per branch, through this repo's own action: ArkiViz checks itself.
+# The examples' architecture sites, one folder per branch, through this repo's own action: ArkiViz checks itself.
+# The shop is at the root; the OpenTelemetry Demo map is in otel-demo/.
 # Served by GitHub Pages from the gh-pages branch (Settings → Pages → Deploy from a branch → gh-pages, / root).
 name: Example site
 on:
@@ -15,10 +16,17 @@ jobs:
   site:
     if: github.event_name != 'delete' || github.event.ref_type == 'branch'
     runs-on: ubuntu-latest
+    strategy:
+      max-parallel: 1                     # both push gh-pages
+      matrix:
+        site:
+          - { workspace: examples/shop/workspace, folder: "" }
+          - { workspace: examples/otel-demo/workspace, folder: otel-demo }
     steps:
       - uses: actions/checkout@v4
       - uses: ./action
         with:
-          workspace: examples/shop/workspace
+          workspace: ${{ matrix.site.workspace }}
+          folder: ${{ matrix.site.folder }}
           branch: ${{ github.event_name == 'delete' && github.event.ref || github.ref_name }}
           remove: ${{ github.event_name == 'delete' }}

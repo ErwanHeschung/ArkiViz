@@ -1,0 +1,145 @@
+# The store itself: services in ten languages talking gRPC and HTTP, one Kafka topic, Postgres and Valkey.
+system: shop
+name: Astronomy Shop
+desc: "The store: browse telescopes, fill a cart, check out"
+owner: opentelemetry-demo
+containers:
+  frontend-proxy: { kind: gateway, tech: Envoy, desc: "The one way in: routes to the store, its images and the operators' tools" }
+  frontend: { kind: ui, tech: Next.js (TypeScript), desc: The web store and the /api the browser and the phone app call }
+  mobile: { kind: mobile, tech: React Native, desc: "The phone app, on the same /api as the web store" }
+  image-provider: { kind: storage, tech: nginx, desc: Serves the product pictures }
+  product-catalog: { kind: service, tech: Go, desc: "The products, their prices and pictures" }
+  astronomy-db: { kind: database, tech: PostgreSQL, desc: "Products, and the orders accounting records" }
+  recommendation: { kind: service, tech: Java, desc: Suggests other products to look at }
+  ad: { kind: service, tech: Java, desc: Picks the ads shown next to a product }
+  cart: { kind: service, tech: C# (.NET), desc: Each shopper's cart }
+  cart-store: { kind: cache, tech: Valkey, desc: "Carts, kept in memory" }
+  currency: { kind: service, tech: C++, desc: Converts prices between currencies }
+  checkout: { kind: service, tech: Go, desc: Places an order from start to finish }
+  payment: { kind: service, tech: Node.js, desc: "Charges the card: a fake processor that the paymentFailure flag makes fail" }
+  shipping: { kind: service, tech: Rust, desc: Shipping quotes and tracking numbers }
+  quote: { kind: service, tech: PHP, desc: Prices shipping by the number of items }
+  email: { kind: service, tech: Ruby, desc: Sends the order confirmation }
+  orders: { kind: queue, tech: Kafka, desc: "Every placed order, for whoever processes orders after the sale (topic: orders)" }
+  accounting: { kind: worker, tech: C# (.NET), desc: Records each order in the books }
+  fraud-detection: { kind: worker, tech: Kotlin, desc: Checks each order for fraud }
+  load-generator: { kind: worker, tech: Python (Locust), desc: Simulated shoppers that keep the store busy }
+relations:
+  # Edge
+  - { from: frontend-proxy, to: frontend, label: "/ and /api" }
+  - { from: frontend-proxy, to: image-provider, label: /images }
+  - { from: frontend-proxy, to: load-generator, label: /loadgen (its UI) }
+  - { from: frontend-proxy, to: "flags:flagd-ui", label: /feature }
+  - { from: frontend-proxy, to: "observability:grafana", label: /grafana }
+  - { from: frontend-proxy, to: "observability:jaeger", label: /jaeger/ui }
+  - { from: frontend-proxy, to: "assistant:chatbot", label: /chat }
+  - { from: mobile, to: frontend-proxy, label: /api }
+  - from: load-generator
+    to: frontend-proxy
+    label: POST /api/checkout
+    payload:
+      request: &checkout-form
+        userId: string
+        userCurrency: string
+        email: string
+        address: &address { streetAddress: string, city: string, state: string, country: string, zipCode: string }
+        creditCard: &card { creditCardNumber: string, creditCardCvv: integer, creditCardExpirationYear: integer, creditCardExpirationMonth: integer }
+  - { from: load-generator, to: frontend-proxy, label: "GET /api/products, /api/cart, /api/recommendations" }
+
+  # The store's API (frontend, gRPC unless said otherwise)
+  - from: frontend
+    to: product-catalog
+    label: ListProducts
+    payload:
+      response: { products: [ &product { id: string, name: string, description: string, picture: string, priceUsd: &money { currencyCode: string, units: integer, nanos: integer }, categories: [ string ] } ] }
+  - from: frontend
+    to: product-catalog
+    label: GetProduct
+    payload: { request: { id: string }, response: *product }
+  - from: frontend
+    to: recommendation
+    label: ListRecommendations
+    payload: { request: { userId: string, productIds: [ string ] }, response: { productIds: [ string ] } }
+  - from: frontend
+    to: ad
+    label: GetAds
+    payload: { request: { contextKeys: [ string ] }, response: { ads: [ { redirectUrl: string, text: string } ] } }
+  - from: frontend
+    to: cart
+    label: GetCart
+    payload: { request: { userId: string }, response: { userId: string, items: [ &item { productId: string, quantity: integer } ] } }
+  - from: frontend
+    to: cart
+    label: AddItem
+    payload: { request: { userId: string, item: *item } }
+  - from: frontend
+    to: currency
+    label: Convert
+    payload: { request: { from: *money, toCode: string }, response: *money }
+  - from: frontend
+    to: currency
+    label: GetSupportedCurrencies
+    payload: { response: { currencyCodes: [ string ] } }
+  - from: frontend
+    to: shipping
+    label: POST /get-quote (HTTP)
+    payload: { request: { address: *address, items: [ *item ] }, response: { costUsd: *money } }
+  - from: frontend
+    to: checkout
+    label: PlaceOrder
+    payload:
+      request: *checkout-form
+      response: { order: &order { orderId: string, shippingTrackingId: string, shippingCost: *money, shippingAddress: *address, items: [ { item: *item, cost: *money } ] } }
+
+  # Placing an order
+  - from: checkout
+    to: cart
+    label: GetCart
+    payload: { request: { userId: string }, response: { userId: string, items: [ *item ] } }
+  - from: checkout
+    to: cart
+    label: EmptyCart
+    payload: { request: { userId: string } }
+  - from: checkout
+    to: product-catalog
+    label: GetProduct
+    payload: { request: { id: string }, response: *product }
+  - from: checkout
+    to: currency
+    label: Convert
+    payload: { request: { from: *money, toCode: string }, response: *money }
+  - from: checkout
+    to: shipping
+    label: POST /get-quote (HTTP)
+    payload: { request: { address: *address, items: [ *item ] }, response: { costUsd: *money } }
+  - from: checkout
+    to: shipping
+    label: POST /ship-order (HTTP)
+    payload: { request: { address: *address, items: [ *item ] }, response: { trackingId: string } }
+  - from: checkout
+    to: payment
+    label: Charge
+    payload: { request: { amount: *money, creditCard: *card }, response: { transactionId: string } }
+  - from: checkout
+    to: email
+    label: POST /send_order_confirmation (HTTP)
+    payload: { request: { email: string, order: *order } }
+  - from: checkout
+    to: orders
+    label: order placed
+    kind: async
+    payload: { message: *order }
+
+  # Behind the services
+  - { from: shipping, to: quote, label: POST /getquote (HTTP), payload: { request: { numberOfItems: integer }, response: { quote: number } } }
+  - { from: recommendation, to: product-catalog, label: ListProducts }
+  - { from: product-catalog, to: astronomy-db, label: reads products (SQL) }
+  - { from: cart, to: cart-store, label: reads and writes carts }
+  - { from: accounting, to: orders, label: consumes orders, kind: async }
+  - { from: accounting, to: astronomy-db, label: "writes orders, shipping and items (SQL)" }
+  - { from: fraud-detection, to: orders, label: consumes orders, kind: async }
+
+  # Feature flags: how the demo's failure scenarios are switched on. Every service asks; one line rather than one per service.
+  - { from: "shop:", to: "flags:flagd", label: "reads its feature flags (OpenFeature)" }
+  # Every service sends its telemetry: one line from the system rather than one per service.
+  - { from: "shop:", to: "observability:collector", label: "traces, metrics, logs (OTLP)", kind: async }

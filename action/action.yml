@@ -13,6 +13,9 @@ inputs:
   pages-branch:
     description: The branch GitHub Pages serves.
     default: gh-pages
+  folder:
+    description: The folder on the pages branch that holds this site, for several sites side by side ("" is the root).
+    default: ""
   remove:
     description: "true to take the branch off the site (its branch was deleted)."
     default: "false"
@@ -47,5 +50,6 @@ runs:
         BRANCH: ${{ inputs.branch }}
         DEFAULT_BRANCH: ${{ inputs.default-branch }}
         PAGES_BRANCH: ${{ inputs.pages-branch }}
+        FOLDER: ${{ inputs.folder }}
         REMOVE: ${{ inputs.remove }}
       run: bash "$GITHUB_ACTION_PATH/publish.sh"

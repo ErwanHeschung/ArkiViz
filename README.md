@@ -13,6 +13,11 @@ nvm use && npm install
 node packages/cli/main.ts dev examples/shop/workspace      # http://localhost:5173
 ```
 
+A real one: [`examples/otel-demo`](examples/otel-demo/workspace/arkiviz.yaml) maps the
+[OpenTelemetry Demo](https://github.com/open-telemetry/opentelemetry-demo) (20 services in ten languages, Kafka, Postgres,
+feature flags, an LLM assistant) from its code, with the gRPC payloads from `demo.proto` and four flows.
+[See it](https://erwanheschung.github.io/ArkiViz/otel-demo/).
+
 ## Commands
 
 ```

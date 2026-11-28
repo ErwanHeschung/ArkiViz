@@ -1,0 +1,11 @@
+system: flags
+name: Feature flags
+desc: Switches the demo's failure scenarios on and off, without a deploy
+owner: opentelemetry-demo
+containers:
+  flagd: { kind: service, tech: flagd (Go), desc: Answers every flag question the services ask (OpenFeature) }
+  flagd-ui: { kind: ui, tech: Elixir (Phoenix), desc: Where an operator turns a scenario on }
+  flag-file: { kind: storage, tech: JSON file, desc: "The flags and their current values (demo.flagd.json)" }
+relations:
+  - { from: flagd-ui, to: flag-file, label: writes the flags }
+  - { from: flagd, to: flag-file, label: watches the flags }
