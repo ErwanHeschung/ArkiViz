@@ -17,7 +17,7 @@ interface Repo {
   rules: GateRules & { monthlyCalls?: number };
 }
 
-async function repo(dir: string): Promise<Repo> {
+export async function repo(dir: string): Promise<Repo> {
   const root = git(resolve(dir), ['rev-parse', '--show-toplevel']);
   const model = modelDir(root);
   const text = await readFile(join(model, 'model.yaml'), 'utf8').catch(() => {

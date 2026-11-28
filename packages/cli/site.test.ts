@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { init } from './init.ts';
@@ -47,6 +47,10 @@ test('init: guesses the owner from the remote, asks only for a new model, and su
   assert.match(model, /^system: payments-api$/m);
   assert.match(model, /^owner: team-pay$/m);
   await init(repo, async () => assert.fail('an existing model is not asked about'));
+
+  rmSync(join(repo, '.arkiviz'), { recursive: true, force: true }); // deleted by hand: still registered as a worktree
+  assert.deepEqual((await init(repo)).done, ['checked out the existing arkiviz branch in .arkiviz/']);
+  assert.match(readFileSync(join(repo, '.arkiviz', 'model.yaml'), 'utf8'), /^owner: team-pay$/m, 'the model is back, as it was');
 });
 
 test("build for a branch: each repo's arkiviz-on/<branch> when it has one, arkiviz otherwise", async () => {
@@ -96,4 +100,53 @@ test('publish: one folder per branch, branches.json with the default first, root
   assert.ok(!existsSync(join(site, 'feature-x')));
   publish(site, 'feature-x', { built: join(root, 'built-main') });
   assert.throws(() => publish(site, 'feature x', { built: join(root, 'built-main') }), /would share the folder/);
+});
+
+test('draft: the first map from the committed code, one call, checked, never over a written map', async () => {
+  const { runDraft } = await import('./agent/draft.ts');
+  const repo = codeRepo('shop');
+  mkdirSync(join(repo, 'api'));
+  writeFileSync(join(repo, 'api', 'package.json'), JSON.stringify({ dependencies: { express: '^5', pg: '^8', stripe: '^17' } }));
+  writeFileSync(join(repo, 'api', 'server.ts'), "import Stripe from 'stripe';\napp.post('/pay', pay);\n");
+  writeFileSync(join(repo, 'docker-compose.yml'), 'services:\n  api: { build: ./api }\n  db: { image: postgres:17 }\n');
+  mkdirSync(join(repo, 'admin'));
+  writeFileSync(join(repo, 'admin', 'package.json'), JSON.stringify({ name: 'admin', dependencies: { react: '^19' } }));
+  writeFileSync(join(repo, 'admin', 'refunds.ts'), "import { pay } from '../api/server.ts';\n");
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-qm', 'api');
+  await init(repo);
+
+  const seen: string[] = [];
+  const patch = {
+    summary: 'A shop API that takes card payments.',
+    ops: [
+      { op: 'add_element', id: 'api', fields: { kind: 'service', tech: 'TypeScript', desc: 'Takes payments' } },
+      { op: 'add_element', id: 'db', fields: { kind: 'database', tech: 'Postgres', desc: 'Orders' } },
+      { op: 'add_element', id: 'stripe', external: true, fields: { desc: 'Card processor' } },
+      { op: 'add_relation', from: 'api', to: 'db', label: 'SQL' },
+      { op: 'add_relation', from: 'api', to: 'stripe', label: 'charge card' },
+    ],
+  } as const;
+  const llm = {
+    name: 'fake',
+    ask: async (p: { cached: string; tail: string }) => {
+      seen.push(p.tail, p.cached);
+      return { patch: structuredClone(patch) as never, stop: 'done' as const, usage: { input: 1, output: 1, cacheWrite: 0, cacheRead: 0 }, raw: null };
+    },
+  };
+  assert.match((await runDraft(repo, { dryRun: true, llm })).tokens!.toString(), /^\d+$/);
+  assert.equal(seen.length, 0, 'a dry run makes no call');
+
+  const d = await runDraft(repo, { llm });
+  assert.equal(d.proposal!.patch.ops.length, 5);
+  assert.match(seen[0]!, /api\/server\.ts: uses stripe; serves \/pay/);
+  assert.match(seen[0]!, /--- docker-compose\.yml\nservices:/, 'deployment files go in whole');
+  assert.match(seen[0]!, /- admin uses api: refunds\.ts/, "the repo's own parts and how they use each other");
+  assert.doesNotMatch(seen[1]!, /What it is for/, "init's placeholders are not shown as the map");
+  const model = readFileSync(join(repo, '.arkiviz', 'model.yaml'), 'utf8');
+  assert.match(model, /^desc: A shop API that takes card payments\.$/m);
+  assert.doesNotMatch(model, /What it is for, in one line|# relations:/, "no placeholder, no starter's commented example");
+  const { issues } = await load([repo]);
+  assert.deepEqual(issues, []);
+  await assert.rejects(runDraft(repo, { llm }), /already has a map: arkiviz draft --replace/);
 });

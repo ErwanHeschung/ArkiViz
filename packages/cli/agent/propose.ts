@@ -52,11 +52,12 @@ export interface Proposal {
   usage: Usage;
 }
 
-export function prompt(modelYaml: string, gate: Pick<GateResult, 'reasons' | 'diff'>): Prompt {
+/** `tail` replaces the change part of the prompt: the first map (draft) describes the code as it is, not a diff. */
+export function prompt(modelYaml: string, gate: Pick<GateResult, 'reasons' | 'diff'>, tail?: string): Prompt {
   return {
     system: [SYSTEM, FORMAT],
     cached: `The model now:\n\n${modelYaml}`,
-    tail: `Why this change looks structural:\n${gate.reasons.map((r) => `- ${r}`).join('\n')}\n\nThe diff:\n\n${gate.diff}`,
+    tail: tail ?? `Why this change looks structural:\n${gate.reasons.map((r) => `- ${r}`).join('\n')}\n\nThe diff:\n\n${gate.diff}`,
   };
 }
 
@@ -86,9 +87,14 @@ function usable(a: Answer): Patch {
  * One call; the result is applied and checked like `arkiviz check` would.
  * A patch that doesn't apply or adds errors gets one retry with the errors; flow breaks are kept as alerts.
  */
-export async function propose(llm: LLM, modelDir: string, gate: Pick<GateResult, 'reasons' | 'diff'>): Promise<Proposal> {
-  const modelYaml = await readFile(join(modelDir, 'model.yaml'), 'utf8');
-  const p = prompt(modelYaml, gate);
+export async function propose(
+  llm: LLM,
+  modelDir: string,
+  gate: Pick<GateResult, 'reasons' | 'diff'>,
+  o: { yaml?: string; tail?: string } = {},
+): Promise<Proposal> {
+  const modelYaml = o.yaml ?? (await readFile(join(modelDir, 'model.yaml'), 'utf8'));
+  const p = prompt(modelYaml, gate, o.tail);
   let usage = NONE;
   let retry: { answer: Answer; errors: string } | undefined;
   for (let calls = 1; ; calls++) {

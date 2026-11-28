@@ -40,6 +40,8 @@ export async function init(dir: string, ask?: (guess: About) => Promise<About>):
   };
   const say: string[] = [];
   if (existsSync(join(wt, '.git'))) return { done: [`already set up: the model is in ${wt}`], next: [] };
+  // A .arkiviz/ folder deleted by hand stays registered as a worktree, and blocks checking the branch out again.
+  ok('worktree', 'prune');
 
   if (ok('show-ref', '--verify', '--quiet', 'refs/heads/arkiviz')) {
     git('worktree', 'add', '--quiet', wt, 'arkiviz');
@@ -71,7 +73,7 @@ export async function init(dir: string, ask?: (guess: About) => Promise<About>):
   return {
     done: say,
     next: [
-      'Describe the system in .arkiviz/model.yaml (or let Claude Code draft it: the arkiviz-init skill)',
+      'arkiviz draft                              the AI writes the first map from the code',
       'arkiviz dev .                              see it, reloading on save',
       'git -C .arkiviz push -u origin arkiviz     share it',
       "A feature branch's model: git -C .arkiviz switch -c arkiviz-on/<branch>",

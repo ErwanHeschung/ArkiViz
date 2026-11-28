@@ -23,6 +23,7 @@ feature flags, an LLM assistant) from its code, with the gRPC payloads from `dem
 ```
 arkiviz                                  in a terminal: a menu of what you can do
 arkiviz init [dir]                       set a code repo up: its model on the orphan arkiviz branch, in .arkiviz/
+arkiviz draft [dir] [--replace]          the first map, written by the AI from the code (one call, checked)
 arkiviz check <dir...>                   validate (a repo's model.yaml, or a workspace's arkiviz.yaml and its repos)
 arkiviz dev <dir...> [--compare <dir>]   the viewer, reloading on save; --compare shows what changed against <dir>
 arkiviz build <dir...> -o out [--branch <name>]
@@ -38,4 +39,4 @@ arkiviz setup                            choose the agent's AI once, saved for n
 
 Models: a repo's [`model.yaml`](examples/shop/payments/model.yaml), a workspace's
 [`arkiviz.yaml`](examples/shop/workspace/arkiviz.yaml) with [`flows/`](examples/shop/workspace/flows) and
-[`repos/`](examples/shop/workspace/repos). Publishing per branch and the agent: [`action/`](action/README.md). First map of a repo: the [`arkiviz-init`](skills/arkiviz-init/SKILL.md) skill for Claude Code.
+[`repos/`](examples/shop/workspace/repos). Publishing per branch and the agent: [`action/`](action/README.md). First map of a repo: `arkiviz draft` (one call, any AI), or the [`arkiviz-init`](skills/arkiviz-init/SKILL.md) skill when you want Claude Code to read the code in depth.

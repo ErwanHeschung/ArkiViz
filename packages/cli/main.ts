@@ -11,11 +11,15 @@ import { init } from './init.ts';
 import { publish } from './publish.ts';
 import { runApply, runPropose, runSweep, type Dry } from './agent/run.ts';
 import { fromEnv } from './agent/llm.ts';
+import { runDraft } from './agent/draft.ts';
+import { says } from './agent/comment.ts';
 import { configPath, detect, direct, readConfig, ready, setup, terminal, writeConfig } from './agent/setup.ts';
 
 const USAGE = `arkiviz <command> <dir...>        (no command, in a terminal: a menu)
 
   init [dir]                set a code repo up: orphan arkiviz branch checked out in .arkiviz/
+  draft [dir] [--replace] [--dry-run]
+                            the first map, written by the AI from the committed code (one call, checked)
   check <dir...>            validate the model in each dir
   build <dir...> -o <out>   validate, then write the site (viewer + model.json) to <out>
     --branch <name>         the site for this branch: repos use arkiviz-on/<name> when they have it
@@ -58,6 +62,7 @@ A dir is a repo (model.yaml) or a workspace (arkiviz.yaml). A workspace lists it
 /** One line per command, for "you forgot something" errors. */
 const SYNOPSIS: Record<string, string> = {
   init: 'init [dir]',
+  draft: 'draft [dir] [--replace] [--dry-run]',
   check: 'check <dir...>',
   build: 'build <dir...> -o <out> [--branch <name>]',
   dev: 'dev [dir...] [--compare <dir>]',
@@ -122,6 +127,7 @@ try {
       url: { type: 'string' },
       price: { type: 'string' },
       auto: { type: 'boolean', default: false },
+      replace: { type: 'boolean', default: false },
     },
   });
 } catch (e) {
@@ -154,6 +160,7 @@ if (!command && human && process.stdin.isTTY) {
       options: [
         { value: 'dev', label: 'See the map', hint: 'arkiviz dev' },
         { value: 'init', label: 'Set up a repo', hint: 'its model on the orphan arkiviz branch' },
+        { value: 'draft', label: 'Let the AI write the first map', hint: 'from the code, one call' },
         { value: 'check', label: 'Check a model', hint: 'arkiviz check' },
         { value: 'build', label: 'Build the site', hint: 'arkiviz build' },
         { value: 'propose', label: 'What does my branch change on the map?', hint: 'a free estimate, no AI call' },
@@ -181,7 +188,7 @@ if (!command) {
 }
 if (!SYNOPSIS[command]) fail(`No command "${command}". arkiviz --help lists them.`, 2);
 // init, dev and the agent work on the current dir by default.
-const dirs = given.length || !['init', 'dev', ...AGENT].includes(command) ? given : ['.'];
+const dirs = given.length || !['init', 'dev', 'draft', ...AGENT].includes(command) ? given : ['.'];
 if (dirs.length === 0 && !['publish', 'setup'].includes(command)) usage(command);
 
 const title = (name: string) => {
@@ -274,6 +281,9 @@ if (command === 'setup' && values.auto) {
     spin?.error('Failed');
     fail((e as Error).message);
   }
+} else if (command === 'draft') {
+  title('draft');
+  await draft(dirs[0]!);
 } else if (command === 'init') {
   title('init');
   try {
@@ -288,8 +298,20 @@ if (command === 'setup' && values.auto) {
       for (const line of [...out.done, ...out.next]) console.log(line);
     } else {
       for (const line of out.done) p.log.step(line[0]!.toUpperCase() + line.slice(1));
-      if (out.next.length) p.note(out.next.join('\n'), 'Next');
-      p.outro(out.next.length ? 'Set up.' : 'Nothing to do.');
+      // A fresh starter and an AI ready: offer the first map now.
+      let ai: string | undefined;
+      try {
+        ai = fromEnv().name;
+      } catch {
+        // no AI set up: the next steps say how
+      }
+      const fresh = out.next.length > 0 && readFileSync(join(dirs[0]!, '.arkiviz', 'model.yaml'), 'utf8').includes('What it is for, in one line');
+      if (fresh && ai && process.stdin.isTTY && answeredYes(await p.confirm({ message: `Let ${ai} write the first map from the code now?`, initialValue: true }))) {
+        await draft(dirs[0]!);
+      } else {
+        if (out.next.length) p.note(out.next.join('\n'), 'Next');
+        p.outro(out.next.length ? 'Set up.' : 'Nothing to do.');
+      }
     }
   } catch (e) {
     fail((e as Error).message);
@@ -341,6 +363,53 @@ if (command === 'setup' && values.auto) {
     await writeFile(join(values.out, 'model.json'), JSON.stringify(model));
     done(human ? `Wrote ${values.out}/: a static site for any web server` : `wrote ${values.out}`);
   } else if (human) p.outro('Valid.');
+}
+
+/** `arkiviz draft`: read the code, one call, write the checked map. */
+async function draft(dir: string) {
+  const spin = human ? p.spinner() : undefined;
+  spin?.start('Reading the code');
+  try {
+    if (values['dry-run']) {
+      const d = await runDraft(dir, { replace: values.replace, dryRun: true });
+      spin?.stop(`Read ${d.files} files that matter for the map`);
+      done(`Would send ≈${d.tokens} tokens in one call. Dry run, no call made.`);
+      return;
+    }
+    let ai = 'the AI';
+    try {
+      ai = fromEnv().name;
+    } catch {
+      // runDraft says what to do
+    }
+    spin?.message(`${ai} is writing the map`);
+    const d = await runDraft(dir, { replace: values.replace });
+    const patch = d.proposal!.patch;
+    const unmd = (s: string) => s.replace(/\*\*|`/g, '');
+    if (!human) {
+      console.log(patch.summary);
+      for (const op of patch.ops) console.log(`- ${unmd(says(op))}`);
+      return;
+    }
+    spin?.stop(`Read ${d.files} files, wrote ${patch.ops.length} entries`);
+    p.log.message(patch.summary);
+    p.note(patch.ops.map((op) => unmd(says(op))).join('\n'), 'The map');
+    for (const a of d.proposal!.alerts) p.log.warn(a);
+    p.note(['arkiviz dev .                              review it in the browser', 'git -C .arkiviz add -A && git -C .arkiviz commit -m "First map"', 'git -C .arkiviz push -u origin arkiviz'].join('\n'), 'Next');
+    p.outro('Written to .arkiviz/model.yaml: a first draft for you to correct, not the truth.');
+  } catch (e) {
+    spin?.error('No map written');
+    fail((e as Error).message);
+  }
+}
+
+/** A confirm answered: true for yes, false for no; Ctrl+C stops. */
+function answeredYes(v: boolean | symbol): boolean {
+  if (typeof v === 'symbol') {
+    p.cancel('Cancelled.');
+    process.exit(130);
+  }
+  return v;
 }
 
 /** Issues grouped by where they are; true when there is no error. */

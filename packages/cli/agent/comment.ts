@@ -21,7 +21,7 @@ export function readState(body: string): State | undefined {
   return m ? (JSON.parse(Buffer.from(m[1]!, 'base64').toString('utf8')) as State) : undefined;
 }
 
-function says(op: PatchOp): string {
+export function says(op: PatchOp): string {
   const f = 'fields' in op ? [op.fields.kind, op.fields.tech].filter(Boolean).join(' · ') : '';
   switch (op.op) {
     case 'add_element':
