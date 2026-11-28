@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: ErwanHeschung/ArkiViz/action@main
+      - uses: ErwanHeschung/ArkiViz/action@v0
         with:
           # A dispatch names the branch whose model changed; otherwise the branch that was pushed or deleted.
           branch: ${{ github.event_name == 'delete' && github.event.ref || github.event.client_payload.branch || github.ref_name }}

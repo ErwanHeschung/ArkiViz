@@ -6,12 +6,19 @@ Zoom from landscape to components, step through real paths (payment, user journe
 
 Status: M1–M5 of [`PLAN.md`](PLAN.md) built (viewer, flows and payloads, multi-repo workspace, branches and deploy, the agent that keeps maps current); the agent has not yet run against the real API.
 
-## Try it
+## Use it
 
 ```sh
-nvm use && npm install
-node packages/cli/main.ts dev examples/shop/workspace      # http://localhost:5173
+npm install -g arkiviz      # Node 26 or later
+arkiviz setup               # once: the AI the agent uses (your Claude subscription through Claude Code, an API key, Ollama…)
+cd your-repo
+arkiviz init                # the map on its own arkiviz branch, then a first draft from the code
+arkiviz dev .               # see it in the browser, reloading on save
 ```
+
+On GitHub, the actions keep it current and publish it: [`action/`](action/README.md) (`@v0` follows the latest 0.x release).
+
+From this repo: `nvm use && npm install && node packages/cli/main.ts dev examples/shop/workspace` (http://localhost:5173).
 
 A real one: [`examples/otel-demo`](examples/otel-demo/workspace/arkiviz.yaml) maps the
 [OpenTelemetry Demo](https://github.com/open-telemetry/opentelemetry-demo) (20 services in ten languages, Kafka, Postgres,

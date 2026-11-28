@@ -3,3 +3,4 @@ dist/
 out/
 .arkiviz/
 .impeccable/hook.cache.json
+packages/cli/npm/

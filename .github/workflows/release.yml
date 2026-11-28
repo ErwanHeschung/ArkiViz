@@ -1,0 +1,45 @@
+# A release: push a version tag (git tag v0.1.0 && git push origin v0.1.0).
+# npm: the CLI as `arkiviz`. Actions: the tag itself, and v0 (the major) moved to it, so `@v0` gets fixes, `@v0.1.0` never moves.
+# Needs an NPM_TOKEN secret (an npm automation token), or npm trusted publishing set up for this workflow.
+name: Release
+on:
+  push:
+    tags: ["v*.*.*"]
+permissions:
+  contents: write   # the GitHub release and the major tag
+  id-token: write   # npm provenance and trusted publishing
+concurrency: release
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          registry-url: https://registry.npmjs.org
+      - run: npm ci --no-audit --no-fund
+      - run: npx tsc && npm test
+      - name: Build the npm package
+        run: node packages/cli/pack.ts "${GITHUB_REF_NAME#v}"
+      - name: Install it as a user would, and try it
+        run: |
+          cd packages/cli/npm && npm pack --pack-destination "$RUNNER_TEMP"
+          npm install -g --prefix "$RUNNER_TEMP/try" "$RUNNER_TEMP"/arkiviz-*.tgz --no-audit --no-fund
+          cd "$RUNNER_TEMP"
+          try/bin/arkiviz check "$GITHUB_WORKSPACE/examples/otel-demo/workspace"
+          try/bin/arkiviz build "$GITHUB_WORKSPACE/examples/shop/workspace" -o site
+          test -f site/index.html && test -f site/model.json
+      - name: Publish to npm
+        run: npm publish ./packages/cli/npm --provenance --access public --tag ${{ contains(github.ref_name, '-') && 'next' || 'latest' }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Move the actions' major tag to this release
+        if: ${{ !contains(github.ref_name, '-') }}
+        run: |
+          major="${GITHUB_REF_NAME%%.*}"
+          git tag -f "$major" && git push -f origin "refs/tags/$major"
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes ${{ contains(github.ref_name, '-') && '--prerelease' || '' }}

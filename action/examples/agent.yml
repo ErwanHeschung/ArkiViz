@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - uses: ErwanHeschung/ArkiViz/action/agent@main
+      - uses: ErwanHeschung/ArkiViz/action/agent@v0
         with:
           command: propose
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -34,7 +34,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.merge_commit_sha }}
           fetch-depth: 2                  # the merge and its first parent: what the pull request brought
-      - uses: ErwanHeschung/ArkiViz/action/agent@main
+      - uses: ErwanHeschung/ArkiViz/action/agent@v0
         with:
           command: apply
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -50,7 +50,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - uses: ErwanHeschung/ArkiViz/action/agent@main
+      - uses: ErwanHeschung/ArkiViz/action/agent@v0
         with:
           command: sweep
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}

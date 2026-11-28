@@ -13,6 +13,7 @@ import { runApply, runPropose, runSweep, type Dry } from './agent/run.ts';
 import { fromEnv } from './agent/llm.ts';
 import { runDraft } from './agent/draft.ts';
 import { says } from './agent/comment.ts';
+import { serve } from './serve.ts';
 import { configPath, detect, direct, readConfig, ready, setup, terminal, writeConfig } from './agent/setup.ts';
 
 const USAGE = `arkiviz <command> <dir...>        (no command, in a terminal: a menu)
@@ -334,12 +335,22 @@ if (command === 'setup' && values.auto) {
     p.outro(styleText('dim', '--json gives the same as data, for scripts and agents'));
   } else console.log(out.text);
 } else if (command === 'dev') {
-  // ponytail: dev needs the viewer workspace (vite); fine in the monorepo, revisit when publishing to npm
   const viewer = resolve(import.meta.dirname, '../viewer');
-  process.env.ARKIVIZ_DIRS = JSON.stringify(dirs.map((d) => resolve(d)));
-  process.env.ARKIVIZ_LOCAL = JSON.stringify(Object.fromEntries(Object.entries(local).map(([k, v]) => [k, resolve(v)])));
-  if (values.compare) process.env.ARKIVIZ_COMPARE = resolve(values.compare);
+  const abs = { dirs: dirs.map((d) => resolve(d)), local: Object.fromEntries(Object.entries(local).map(([k, v]) => [k, resolve(v)])), compare: values.compare && resolve(values.compare) };
   title('dev');
+  // From npm there is no viewer source: serve the built viewer. In the ArkiViz repo, Vite runs it from source.
+  if (!existsSync(join(viewer, 'vite.config.ts'))) {
+    const url = await serve({ dist: join(viewer, 'dist'), ...abs });
+    if (!human) console.log(url);
+    else {
+      p.log.success(`The map: ${styleText(['cyan', 'underline'], url)}`);
+      p.log.info(`Reloads on every save in ${dirs.join(', ')}${values.compare ? `, compared with ${values.compare}` : ''}. Ctrl+C to stop.`);
+    }
+    await new Promise(() => {});
+  }
+  process.env.ARKIVIZ_DIRS = JSON.stringify(abs.dirs);
+  process.env.ARKIVIZ_LOCAL = JSON.stringify(abs.local);
+  if (abs.compare) process.env.ARKIVIZ_COMPARE = abs.compare;
   const { createServer } = await import('vite');
   const server = await createServer({ root: viewer, configFile: join(viewer, 'vite.config.ts'), logLevel: human ? 'warn' : 'info' });
   await server.listen();
