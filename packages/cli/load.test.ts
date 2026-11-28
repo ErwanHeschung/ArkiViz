@@ -70,3 +70,31 @@ test('a repo with no source is an error that says how to give one', async () => 
   const { issues } = await load([workspace(root, '  ghost: {}')]);
   assert.match(issues[0]!.message, /ghost: give a path, a git remote, or describe it in repos\/ghost.yaml/);
 });
+
+test('a fetched repo reads payload refs into its code from the code branch, the one being built when it has it', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'arkiviz-'));
+  const dir = codeRepo(root);
+  const contract = (field: string) => `components:\n  schemas:\n    Pay: { type: object, properties: { ${field}: { type: integer } } }\n`;
+  writeFileSync(join(dir, 'openapi.yaml'), contract('amount'));
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-qm', 'contract');
+  git(dir, 'checkout', '-qb', 'feature/cents');
+  writeFileSync(join(dir, 'openapi.yaml'), contract('cents'));
+  git(dir, 'commit', '-qam', 'cents');
+  git(dir, 'checkout', '-q', 'arkiviz');
+  writeFileSync(
+    join(dir, 'model.yaml'),
+    'system: payments\ncontainers:\n  api: { desc: Takes payments }\n  db: {}\nrelations:\n  - { from: api, to: db, label: write, payload: { request: "../openapi.yaml#/components/schemas/Pay" } }\n',
+  );
+  git(dir, 'commit', '-qam', 'payload');
+  git(dir, 'checkout', '-q', 'main');
+  const ws = workspace(root, `  payments: { git: "file://${dir}" }`);
+
+  const fields = async (branch?: string) => {
+    const { graph, issues } = await load([ws], { branch });
+    assert.deepEqual(issues.filter((i) => i.severity === 'error'), []);
+    return Object.keys(graph.relations[0]!.payload!.request!.properties ?? {});
+  };
+  assert.deepEqual(await fields(), ['amount'], 'default branch');
+  assert.deepEqual(await fields('feature/cents'), ['cents'], 'the branch being built');
+});

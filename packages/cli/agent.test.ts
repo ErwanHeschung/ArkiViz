@@ -41,6 +41,20 @@ test('gate: dependencies, clients, settings, deploy files, folders; not bumps, m
   assert.deepEqual(gate('', { before: ['src'], after: ['src', 'wallet'] }).reasons, ['new top-level folder wallet/']);
 });
 
+test('gate: routes served and called, and contracts the model does not already point at', () => {
+  const reasons = (d: string, rules = {}) => gate(d, dirs, rules).reasons;
+  assert.deepEqual(reasons(diff('src/app.ts', ["router.post('/refund', refund);"])), ['src/app.ts: serves a new route /refund']);
+  assert.deepEqual(reasons(diff('src/app.ts', ["router.post('/refund', refundV2);"], ["router.post('/refund', refund);"])), [], 'same route, new handler');
+  assert.deepEqual(reasons(diff('Pay.java', ['    @PostMapping("/pay")'])), ['Pay.java: serves a new route /pay']);
+  assert.deepEqual(reasons(diff('api/main.py', ['@app.get("/orders/{id}")'])), ['api/main.py: serves a new route /orders/{id}']);
+  assert.deepEqual(reasons(diff('config/routes.rb', ["  post '/webhooks/stripe'"])), ['config/routes.rb: serves a new route /webhooks/stripe']);
+  assert.deepEqual(reasons(diff('cmd/main.go', ['\tmux.HandleFunc("POST /pay", pay)'])), ['cmd/main.go: serves a new route POST /pay']);
+  assert.deepEqual(reasons(diff('src/cart.ts', ['  await fetch(`${PAYMENTS}/refund`, { method: "POST" });'])), ['src/cart.ts: calls ${PAYMENTS}/refund']);
+  assert.deepEqual(reasons(diff('src/cart.ts', [], ["  const r = await axios.post('/api/pay', body);"])), ['src/cart.ts: stops calling /api/pay']);
+  assert.deepEqual(reasons(diff('openapi.yaml', ['    post:'])), ['openapi.yaml: API contract changed']);
+  assert.deepEqual(reasons(diff('openapi.yaml', ['    post:']), { referenced: ['openapi.yaml'] }), [], 'the model reads it live');
+});
+
 /** A repo's model dir: the shop's payments slice, a repo flow through stripe. */
 function modelDir(): string {
   const dir = mkdtempSync(join(tmpdir(), 'arkiviz-model-'));
@@ -188,4 +202,27 @@ test('openaiCompatible: chat completions with a JSON schema, a fenced answer acc
   assert.match(sent[1].body.messages[3].content, /no element nope/);
   assert.equal(p.usage.dollars, undefined, 'no price given, no cost claimed');
   assert.match(p.yaml, /wallet:/);
+});
+
+test('runPropose: a contract the model points at needs no call; a ref it breaks is reported, still without a call', async () => {
+  const repo = codeRepo();
+  writeFileSync(join(repo, 'openapi.yaml'), 'components:\n  schemas:\n    Pay: { type: object, properties: { amount: { type: integer } } }\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-qm', 'contract');
+  const model = join(repo, '.arkiviz', 'model.yaml');
+  writeFileSync(model, readFileSync(model, 'utf8').replace('    to: stripe\n', '    to: stripe\n    payload: { request: "../openapi.yaml#/components/schemas/Pay" }\n').replace(/\n    payload:\n      request: \{ amount[^\n]*\n      response:[^\n]*\n/, '\n'));
+  git(repo, 'switch', '-qc', 'feature');
+  const none = fake([]);
+  writeFileSync(join(repo, 'openapi.yaml'), 'components:\n  schemas:\n    Pay: { type: object, properties: { amount: { type: integer }, currency: { type: string } } }\n');
+  git(repo, 'commit', '-qam', 'currency');
+  const ok = await runPropose(repo, { base: 'main', llm: none.client });
+  assert.match(ok.text, /no call made/);
+  assert.deepEqual(ok.state!.alerts, []);
+
+  writeFileSync(join(repo, 'openapi.yaml'), 'components:\n  schemas:\n    Payment: { type: object }\n');
+  git(repo, 'commit', '-qam', 'rename');
+  const broken = await runPropose(repo, { base: 'main', llm: none.client });
+  assert.equal(none.sent.length, 0);
+  assert.equal(broken.state!.alerts.length, 1);
+  assert.match(broken.state!.alerts[0]!, /payload of api\.checkout -> stripe request/);
 });

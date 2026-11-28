@@ -45,6 +45,9 @@ relations:
 
 - Every `desc` is one line in plain words for someone new to the team: what it does, not how.
 - Labels say what travels ("charge card", "payment.settled"), not the protocol alone.
+- One relation per route or event. When a contract exists (OpenAPI, AsyncAPI, JSON Schema), give it a payload that points
+  into it, from `.arkiviz/`: `payload: { request: "../openapi.yaml#/components/schemas/PayRequest", response: "../openapi.yaml#/components/schemas/PayResult" }`.
+  It then follows the code with no update needed. Without a contract, write the fields inline: `{ amount: integer, "note?": string }`.
 - Only what the code shows. Mark anything you inferred rather than read with a `# check:` comment for the reviewer.
 
 ## 4. Check, show, hand over

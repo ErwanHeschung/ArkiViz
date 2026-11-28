@@ -9,6 +9,8 @@ import { matchesGlob } from 'node:path';
 export interface GateRules {
   structural?: string[];
   ignore?: string[];
+  /** Contract files the model's payload refs point at (paths from the repo root): they stay current on their own. */
+  referenced?: string[];
 }
 export interface GateResult {
   structural: boolean;
@@ -26,6 +28,11 @@ const SKIP = [
 const INFRA = [
   '**/Dockerfile*', '**/docker-compose*.y*ml', '**/compose*.y*ml', '**/*.tf', '**/k8s/**', '**/kubernetes/**', '**/helm/**', '**/charts/**',
   '**/kustomization.y*ml', '**/serverless.y*ml', '**/Procfile', '**/fly.toml', '**/app.yaml', '**/render.yaml', '**/vercel.json', '**/netlify.toml',
+];
+/** API contracts: what routes and events carry. */
+const CONTRACTS = [
+  '**/openapi*.{yaml,yml,json}', '**/swagger*.{yaml,yml,json}', '**/asyncapi*.{yaml,yml,json}', '**/*.proto', '**/*.avsc',
+  '**/*.graphql', '**/*.gql', '**/schemas/**/*.json', '**/*.schema.json',
 ];
 const MANIFESTS = [
   '**/package.json', '**/go.mod', '**/requirements*.txt', '**/pyproject.toml', '**/Pipfile', '**/Cargo.toml', '**/pom.xml',
@@ -51,6 +58,19 @@ function clientsIn(line: string): string[] {
 const IMPORT = /^\s*(import\b|from\s+\S+\s+import\b|export\s.*\bfrom\b|(const|let|var)\s.*\brequire\(|require\s|use\s|using\s|#include\b|"[\w./-]+"$)/;
 /** A setting naming where another service lives. */
 const ENDPOINT = /\b[A-Z][A-Z0-9_]*_(URL|URI|HOST|ENDPOINT|DSN|BROKERS?|ADDR|ADDRESS|QUEUE|TOPIC|BUCKET)\b/g;
+/** A route this code serves: Express/Fastify/Gin/Echo/chi/Flask/FastAPI, Spring, Nest, Rails, net/http. Captures the path. */
+const ROUTE = [
+  /\b(?:app|router|server|api|r|e|g|mux|bp|blueprint|routes?)\.(?:get|post|put|patch|delete|all|route|api_route|Handle|HandleFunc|GET|POST|PUT|PATCH|DELETE)\(\s*['"`]([^'"`]+)['"`]/,
+  /@(?:Get|Post|Put|Patch|Delete|Request)Mapping\(\s*(?:(?:value|path)\s*=\s*)?\{?\s*"([^"]+)"/,
+  /@(?:Get|Post|Put|Patch|Delete|All)\(\s*['"`]([^'"`]+)['"`]/,
+  /^\s*(?:get|post|put|patch|delete|resources?|namespace)\s+['":]([^'",\s]+)/,
+  /\bHandleFunc\(\s*"([^"]+)"/,
+];
+/** A call this code makes to a path: fetch, axios, got, ky, requests, httpx, Go's http, Angular's http. Captures the URL. */
+const CALL = [
+  /\b(?:fetch|axios(?:\.\w+)?|got(?:\.\w+)?|ky(?:\.\w+)?|requests\.\w+|httpx\.\w+|http\.(?:Get|Post|Head)|(?:this\.)?http\.(?:get|post|put|patch|delete))\(\s*f?['"`]([^'"`]*\/[^'"`]*)['"`]/,
+  /\bhttp\.NewRequest(?:WithContext)?\([^,]*,\s*(?:"[A-Z]+"|http\.Method\w+),\s*"([^"]*\/[^"]*)"/,
+];
 /** The package a manifest line declares, when the line declares one. */
 const DEP = [
   /^\s*"(@?[\w./-]+)"\s*:\s*"(?:[\^~<>=*]|\d|v\d|workspace:|npm:|git|file:|link:|latest)/, // package.json, composer.json
@@ -113,6 +133,10 @@ export function gate(diff: string, dirs: { before: string[]; after: string[] }, 
       continue;
     }
     if (any(f.path, SKIP)) continue;
+    if (any(f.path, CONTRACTS)) {
+      if (!(rules.referenced ?? []).includes(f.path)) why(f.path, 'API contract changed');
+      continue;
+    }
     if (any(f.path, INFRA)) {
       why(f.path, 'deployment file changed');
       continue;
@@ -131,6 +155,12 @@ export function gate(diff: string, dirs: { before: string[]; after: string[] }, 
     const settings = oneSided(code.added.flatMap((l) => l.match(ENDPOINT) ?? []), code.removed.flatMap((l) => l.match(ENDPOINT) ?? []));
     for (const s of settings.added) why(f.path, `new setting ${s}`);
     for (const s of settings.removed) why(f.path, `drops setting ${s}`);
+    const routes = oneSided(keys(code.added, ROUTE), keys(code.removed, ROUTE));
+    for (const r of routes.added) why(f.path, `serves a new route ${r}`);
+    for (const r of routes.removed) why(f.path, `stops serving ${r}`);
+    const calls = oneSided(keys(code.added, CALL), keys(code.removed, CALL));
+    for (const c of calls.added) why(f.path, `calls ${c}`);
+    for (const c of calls.removed) why(f.path, `stops calling ${c}`);
   }
   const before = new Set(dirs.before);
   const after = new Set(dirs.after);

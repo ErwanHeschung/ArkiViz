@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, posix, relative, resolve, sep } from 'node:path';
+import { tmpdir } from 'node:os';
 import { parse } from 'yaml';
 import { z } from 'zod';
 import {
@@ -40,6 +41,8 @@ export async function load(
   const pending: { relations: Relation[] | undefined; dir: string; file: string }[] = [];
   const dirOf = new Map<string, string>(); // scope -> dir, for cross-repo contract refs
   let workspace: Workspace | undefined;
+  // Fetched repos hold only their model; refs into their code ("../openapi.yaml") are read from the code branch.
+  const codeOf = new Map<string, Code>();
   // Each source: a model file, the dir its refs resolve against, and the repo name the workspace expects there.
   const queue: { file: string; dir: string; expect?: string }[] = dirs.map((d) => {
     const dir = modelDir(resolve(d));
@@ -62,7 +65,7 @@ export async function load(
     if (isWorkspace) {
       workspace = doc as Workspace;
       for (const [name, repo] of Object.entries(workspace.repos ?? {})) {
-        const at = where(src.dir, name, repo, opts.local?.[name], opts.branch, issues, repos);
+        const at = where(src.dir, name, repo, opts.local?.[name], opts.branch, issues, repos, codeOf);
         if (at) queue.push({ ...at, expect: name });
       }
     } else slices.push(doc as Slice);
@@ -74,7 +77,7 @@ export async function load(
     if (!workspace?.repos?.[name]) issues.push({ severity: 'warning', scope: 'local', message: `--local ${name}: the workspace has no repo called ${name}` });
   }
 
-  for (const p of pending) resolvePayloads(p.relations, p.dir, p.file, dirOf, issues);
+  for (const p of pending) resolvePayloads(p.relations, p.dir, p.file, dirOf, issues, codeOf);
   const built = buildGraph(slices, workspace);
   issues.push(...built.issues);
   const flows: FlowModel[] = [];
@@ -97,6 +100,7 @@ function where(
   branch: string | undefined,
   issues: Issue[],
   repos: Record<string, { ref: string; commit?: string }>,
+  codeOf: Map<string, Code>,
 ): { file: string; dir: string } | null {
   const scope = join(wsDir, 'arkiviz.yaml');
   const atDir = (d: string) => {
@@ -113,6 +117,8 @@ function where(
       const ref = wanted && wanted !== main && hasBranch(repo.git, wanted) ? wanted : main;
       const dir = fetchRepo(wsDir, name, repo.git, ref);
       repos[name] = { ref, commit: headOf(dir) };
+      // The model sits at .arkiviz/ of the code repo; with branch: set, it lives in the code itself and needs no fetch.
+      if (!repo.branch) codeOf.set(dir, { name, url: repo.git, branch });
       return atDir(dir);
     } catch (e) {
       const branch = main;
@@ -192,14 +198,53 @@ async function yamlFiles(dir: string): Promise<string[]> {
  * Replace each payload side with its schema. Refs are contract files relative to the repo,
  * or to another loaded repo with its prefix: `payments:contracts/api.yaml#/components/schemas/Pay`.
  */
-function resolvePayloads(relations: Relation[] | undefined, dir: string, file: string, dirOf: Map<string, string>, issues: Issue[]) {
+interface Code {
+  name: string;
+  url: string;
+  /** The branch being built, read from the code when it has it; else the remote's default branch. */
+  branch?: string;
+}
+
+// ponytail: one shallow, blob-less clone per repo per process; blobs come on demand, only the contracts read.
+const codeClones = new Map<string, string>();
+
+/** A file of a fetched repo's code, from its code branch. `path` is from the code repo's root. */
+function codeFile(code: Code, path: string): string {
+  const key = `${code.url}\n${code.branch ?? ''}`;
+  let dir = codeClones.get(key);
+  if (!dir) {
+    dir = mkdtempSync(join(tmpdir(), `arkiviz-code-${code.name}-`));
+    const branch = code.branch && hasBranch(code.url, code.branch) ? ['--branch', code.branch] : [];
+    try {
+      execFileSync('git', ['clone', '--quiet', '--depth', '1', '--filter=blob:none', '--no-checkout', '--single-branch', ...branch, '--', code.url, dir], { stdio: ['ignore', 'ignore', 'pipe'] });
+    } catch (e) {
+      throw new Error(`can't fetch ${code.name}'s code to read ${path}: ${gitError(e)}`);
+    }
+    codeClones.set(key, dir);
+  }
+  try {
+    return execFileSync('git', ['-C', dir, 'show', `HEAD:${path}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 << 20 });
+  } catch {
+    throw new Error(`${path} is not in ${code.name}'s code`);
+  }
+}
+
+function resolvePayloads(relations: Relation[] | undefined, dir: string, file: string, dirOf: Map<string, string>, issues: Issue[], codeOf: Map<string, Code>) {
   const cache = new Map<string, unknown>();
   const loadDoc = (rel: string) => {
     const m = /^([a-z0-9][a-z0-9_-]*):(.+)$/.exec(rel);
     const base = m ? dirOf.get(m[1]!) : dir;
     if (!base) throw new Error(`${m![1]} is not loaded, so ${rel} can't be read`);
     const path = join(base, m ? m[2]! : rel);
-    if (!cache.has(path)) cache.set(path, parse(readFileSync(path, 'utf8')));
+    if (!cache.has(path)) {
+      const code = codeOf.get(base);
+      const inside = path.startsWith(base + sep);
+      if (code && !inside) {
+        const fromRoot = posix.normalize(posix.join('.arkiviz', relative(base, path).split(sep).join('/')));
+        if (fromRoot.startsWith('../')) throw new Error(`${rel} points outside the ${code.name} repo`);
+        cache.set(path, parse(codeFile(code, fromRoot)));
+      } else cache.set(path, parse(readFileSync(path, 'utf8')));
+    }
     return cache.get(path);
   };
   for (const r of relations ?? []) {

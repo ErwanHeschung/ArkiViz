@@ -13,6 +13,11 @@ Return the patch that makes the model true after the change, as JSON: {"summary"
 - add_element / update_element / remove_element: id is the ref relations use: a container ("api"), a component ("api.checkout"), or an external ("stripe", with external: true when adding). fields: name, desc, kind, tech, owner, tags.
 - add_relation / remove_relation: from and to are refs in this repo, or "repo:ref" for another repo's element. label says what travels, in a few words ("charge card", "payment.settled"). kind: async for events and queues.
 To change a relation, remove it and add the new one.
+- payload (on add_relation, or set_payload for an existing relation): what a route or event carries, per side: request, response (calls), message (events).
+  Each side is a ref into a contract file, "path#/json/pointer" with paths from the model folder ("../" reaches the code: "../openapi.yaml#/components/schemas/Refund"),
+  or inline fields as a YAML flow map: { id: string, amount: integer, "note?": string, status: "ok|failed", items: [ { sku: string } ] }. An empty string removes a side.
+  Prefer a ref when the diff shows a contract file (OpenAPI, AsyncAPI, JSON Schema); write fields inline only from what the diff shows.
+  One relation per route: label it with the method and path ("POST /refund") or the event name.
 
 Rules:
 - Only what the diff shows. No guesses about code you can't see, no renames for style, no edits to descriptions that are still true.

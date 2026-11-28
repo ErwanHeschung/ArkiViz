@@ -31,10 +31,20 @@ function says(op: PatchOp): string {
     case 'remove_element':
       return `**Removes** \`${op.id}\``;
     case 'add_relation':
-      return `**New line** \`${op.from}\` → \`${op.to}\`: ${op.label}${op.kind === 'async' ? ' (event)' : ''}`;
+      return `**New line** \`${op.from}\` → \`${op.to}\`: ${op.label}${op.kind === 'async' ? ' (event)' : ''}${op.payload ? ` ${carries(op.payload)}` : ''}`;
     case 'remove_relation':
       return `**Line gone** \`${op.from}\` → \`${op.to}\`${op.label ? `: ${op.label}` : ''}`;
+    case 'set_payload':
+      return `**Payload** \`${op.from}\` → \`${op.to}\`${op.label ? ` (${op.label})` : ''}: ${carries(op.payload)}`;
   }
+}
+
+/** "request `Refund`, response inline, message removed" */
+function carries(p: Record<string, string | undefined>): string {
+  return Object.entries(p)
+    .filter(([, v]) => v !== undefined)
+    .map(([k, v]) => `${k} ${v!.trim() === '' ? 'removed' : v!.trim().startsWith('{') ? `\`${v!.trim()}\`` : `from \`${v!.split('#').pop()!.split('/').pop()}\``}`)
+    .join(', ');
 }
 
 export function render(s: State, opts: { preview?: string; reasons?: string[]; dollars?: number; note?: string } = {}): string {
@@ -43,7 +53,9 @@ export function render(s: State, opts: { preview?: string; reasons?: string[]; d
     lines.push('', 'Nothing on the map changes with this pull request.');
   } else {
     lines.push('', s.patch.summary, '', ...s.patch.ops.map((o) => `- ${says(o)}`));
-    if (s.alerts.length) lines.push('', '> [!WARNING]', '> These flows lose a step the map can no longer draw:', ...s.alerts.map((a) => `> - ${a}`));
+  }
+  if (s.alerts.length) lines.push('', '> [!WARNING]', '> Check these before merging:', ...s.alerts.map((a) => `> - ${a}`));
+  if (s.patch.ops.length) {
     lines.push('', opts.note ?? `After the merge these changes go to the \`arkiviz\` branch. Wrong? Say so in a review, or fix the map there afterwards.`);
   }
   if (opts.preview) lines.push('', `[See the map for this branch](${opts.preview})`);

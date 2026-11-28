@@ -29,3 +29,20 @@ relations:
   assert.equal(js.containers.api.components.checkout, undefined);
   assert.throws(() => applyPatch(doc, [{ op: 'update_element', id: 'nope', fields: {} }]), /no element nope/);
 });
+
+test('patch: payloads, as a contract ref or inline fields, set and removed per side', () => {
+  const doc = parseDocument(`system: pay
+relations:
+  - { from: api, to: db, label: SQL }
+`);
+  applyPatch(doc, [
+    { op: 'add_relation', from: 'web:cart', to: 'api', label: 'POST /refund', payload: { request: '../openapi.yaml#/components/schemas/Refund', response: '{ id: string, status: "ok|failed" }' } },
+    { op: 'set_payload', from: 'api', to: 'db', payload: { request: '{ "query?": string }' } },
+  ]);
+  let js = doc.toJS();
+  assert.deepEqual(js.relations[1].payload, { request: '../openapi.yaml#/components/schemas/Refund', response: { id: 'string', status: 'ok|failed' } });
+  assert.deepEqual(js.relations[0].payload, { request: { 'query?': 'string' } });
+  applyPatch(doc, [{ op: 'set_payload', from: 'api', to: 'db', label: 'SQL', payload: { request: '' } }]);
+  js = doc.toJS();
+  assert.equal(js.relations[0].payload, undefined, 'last side removed: no empty payload left');
+});

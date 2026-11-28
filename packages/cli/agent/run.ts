@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { join, posix, relative, resolve } from 'node:path';
 import { parse } from 'yaml';
 import { Patch, type Slice } from '@arkiviz/core';
-import { modelDir } from '../load.ts';
+import { load, modelDir } from '../load.ts';
 import { EMPTY_TREE, gateGit, type GateRules } from './gate.ts';
 import { callsThisMonth, findComment, readState, render, upsertComment, type State } from './comment.ts';
 import { check, estimate, propose, proposeLater, type Proposal } from './propose.ts';
@@ -23,7 +23,21 @@ async function repo(dir: string): Promise<Repo> {
   const text = await readFile(join(model, 'model.yaml'), 'utf8').catch(() => {
     throw new Error(`no model.yaml in ${root} or its .arkiviz/ (run arkiviz init)`);
   });
-  return { root, model, rules: ((parse(text) as Slice).agent ?? {}) };
+  const slice = parse(text) as Slice;
+  // Contract files the payload refs read (from the repo root): they keep the map current without a call.
+  const from = relative(root, model).split('\\').join('/');
+  const referenced = (slice.relations ?? [])
+    .flatMap((rel) => Object.values(rel.payload ?? {}))
+    .filter((v): v is string => typeof v === 'string' && !/^[a-z0-9][a-z0-9_-]*:/.test(v))
+    .map((ref) => posix.normalize(posix.join(from, ref.split('#')[0]!)));
+  return { root, model, rules: { ...slice.agent, referenced: [...new Set(referenced)] } };
+}
+
+/** Payload refs that no longer resolve (a contract moved or a schema was renamed): shown on the pull request, no call needed. */
+const REF = 'payload of ';
+async function brokenRefs(model: string): Promise<string[]> {
+  const { issues } = await load([model]);
+  return issues.filter((i) => i.severity === 'error' && /^\S+ -> \S+ (request|response|message): /.test(i.message)).map((i) => REF + i.message);
 }
 
 function blobs(root: string, rev: string, files: string[]): Record<string, string> {
@@ -60,17 +74,20 @@ export async function runPropose(dir: string, o: ProposeOptions): Promise<{ stat
   const prev = existing ? readState(existing.body) : undefined;
   const publish = (s: State, extra: Parameters<typeof render>[1] = {}) => {
     const body = render(s, { preview: o.preview, reasons: g.reasons, ...extra });
-    if (gh && (s.patch.ops.length || existing)) upsertComment(gh.repo, gh.pr, body, existing);
+    if (gh && (s.patch.ops.length || s.alerts.length || existing)) upsertComment(gh.repo, gh.pr, body, existing);
     return body;
   };
+  const broken = await brokenRefs(r.model);
+  const flowAlerts = (prev?.alerts ?? []).filter((a) => !a.startsWith(REF));
 
   if (!g.structural) {
-    if (prev?.patch.ops.length) publish({ ...prev, sha, files: {}, patch: { summary: '', ops: [] }, alerts: [] });
-    return { text: 'No structural change: nothing for the map, no call made.' };
+    const state: State = { sha, files: {}, patch: { summary: '', ops: [] }, alerts: broken, calls: prev?.calls ?? 0 };
+    if (broken.length || prev?.patch.ops.length || prev?.alerts.length) publish(state);
+    return { state, text: `No structural change: nothing for the map, no call made.${broken.length ? `\n${broken.join('\n')}` : ''}` };
   }
   const files = blobs(r.root, head, g.files);
   if (prev && same(prev.files, files)) {
-    const state = { ...prev, sha };
+    const state = { ...prev, sha, alerts: [...flowAlerts, ...broken] };
     publish(state);
     return { state, text: `The files the map depends on haven't changed since ${prev.sha.slice(0, 7)}: same patch, no call made.` };
   }
@@ -83,7 +100,7 @@ export async function runPropose(dir: string, o: ProposeOptions): Promise<{ stat
     if (used >= r.rules.monthlyCalls) return { text: `Monthly cap reached (${used}/${r.rules.monthlyCalls} calls, agent.monthlyCalls): no call made.` };
   }
   const p = await propose(o.llm ?? fromEnv(), r.model, g);
-  const state: State = { sha, files, patch: p.patch, alerts: p.alerts, calls: (prev?.calls ?? 0) + p.calls };
+  const state: State = { sha, files, patch: p.patch, alerts: [...p.alerts, ...broken], calls: (prev?.calls ?? 0) + p.calls };
   const body = publish(state, { dollars: p.usage.dollars });
   return { state, proposal: p, text: body };
 }
