@@ -7,6 +7,11 @@ export function query(g: Graph, flows: FlowModel[], [what, a, b]: string[], pick
   const need = (id: string | undefined): string | Out => {
     if (!id) return { ok: false, error: `query ${what} needs an element id`, usage: true };
     if (g.elements.has(id)) return id;
+    // A short name works when it names one element: "checkout" for shop:checkout, "ledger" for payments:api.ledger.
+    const local = (k: string) => k.slice(k.indexOf(':') + 1);
+    const same = [...g.elements.keys()].filter((k) => k.includes(':') && (local(k) === id || local(k).endsWith(`.${id}`)));
+    if (same.length === 1) return same[0]!;
+    if (same.length > 1) return { ok: false, error: `${id} could be ${same.join(', ')}: say which` };
     const near = [...g.elements.keys()].filter((k) => k.endsWith(id) || k.includes(id)).slice(0, 5);
     return { ok: false, error: `unknown element ${id}${near.length ? `, did you mean ${near.join(', ')}?` : ''}` };
   };

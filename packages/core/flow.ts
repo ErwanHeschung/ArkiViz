@@ -102,8 +102,14 @@ export function path(g: Graph, a: string, b: string): FlowStep[] | null {
     const intoQueue = r.kind === 'async' && g.elements.get(r.to)?.kind === 'queue';
     return intoQueue ? [fwd, { ...fwd, from: r.to, to: r.from, via: { relation: i, back: true } }] : [fwd];
   });
-  const leaf = (h: FlowStep) => children(g, h.to).length === 0;
-  return search(g, hops.filter(leaf), a, b) ?? search(g, hops, a, b);
+  const leaf = (id: string) => children(g, id).length === 0;
+  // Element to element first. A line drawn from or to a whole system (telemetry, feature flags) stands for all of
+  // its parts, and would let any of them take a shortcut that no request takes; those lines are the fallback.
+  return (
+    search(g, hops.filter((h) => leaf(h.from) && leaf(h.to)), a, b) ??
+    search(g, hops.filter((h) => leaf(h.to)), a, b) ??
+    search(g, hops, a, b)
+  );
 }
 
 function search(g: Graph, hops: FlowStep[], a: string, b: string): FlowStep[] | null {

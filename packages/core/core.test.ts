@@ -155,6 +155,22 @@ test('path follows calls from a to b', () => {
   assert.equal(path(graph, 'payments:db', 'web:frontend'), null);
 });
 
+test('path takes the calls between elements over a line drawn from a whole system', () => {
+  const shop = Slice.parse({
+    system: 'shop',
+    containers: { proxy: {}, web: {}, db: { kind: 'database' } },
+    relations: [
+      { from: 'proxy', to: 'web' },
+      { from: 'web', to: 'db' },
+      { from: 'shop:', to: 'obs:collector', label: 'telemetry', kind: 'async' },
+    ],
+  });
+  const obs = Slice.parse({ system: 'obs', containers: { collector: {} }, relations: [{ from: 'collector', to: 'shop:db', label: 'database stats' }] });
+  const { graph } = buildGraph([shop, obs]);
+  assert.deepEqual(path(graph, 'shop:proxy', 'shop:db')!.map((s) => `${s.from} -> ${s.to}`), ['shop:proxy -> shop:web', 'shop:web -> shop:db']);
+  assert.deepEqual(path(graph, 'shop:db', 'obs:collector')!.map((s) => `${s.from} -> ${s.to}`), ['shop -> obs:collector'], 'still used when nothing else gets there');
+});
+
 test('path follows an event from its queue to the consumer', () => {
   const shop = Slice.parse({
     system: 'shop',
