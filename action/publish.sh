@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
-# Build $BRANCH's site and commit it into $PAGES_BRANCH, one folder per branch (see `arkiviz publish`).
-# Runs from the workspace repo's checkout. Needs: ARKIVIZ, WORKSPACE, BRANCH, DEFAULT_BRANCH, PAGES_BRANCH, REMOVE; FOLDER optional.
+# Build $BRANCH's site(s) and commit them into $PAGES_BRANCH, one folder per branch (see `arkiviz publish`).
+# WORKSPACE: one site per line, "<workspace folder> [folder on the pages branch]"; all go out in one commit,
+# so one push and one Pages deploy. Runs from the workspace repo's checkout.
+# Needs: ARKIVIZ, WORKSPACE, BRANCH, DEFAULT_BRANCH, PAGES_BRANCH, REMOVE.
 set -euo pipefail
 tmp="${RUNNER_TEMP:-$(mktemp -d)}"
-built="$tmp/arkiviz-built"
 site="$tmp/arkiviz-site"
+mapfile -t sites < <(printf '%s\n' "$WORKSPACE" | sed '/^[[:space:]]*$/d')
 
 if [ "$REMOVE" != "true" ]; then
-  rm -rf "$built"
-  node "$ARKIVIZ" build "$WORKSPACE" --branch "$BRANCH" -o "$built"
+  for i in "${!sites[@]}"; do
+    read -r ws _ <<<"${sites[$i]}"
+    rm -rf "$tmp/arkiviz-built-$i"
+    node "$ARKIVIZ" build "$ws" --branch "$BRANCH" -o "$tmp/arkiviz-built-$i"
+  done
 fi
 
 # Up to three tries: another branch's run may push the pages branch in between.
@@ -23,12 +28,15 @@ for try in 1 2 3; do
     git -C "$site" rm -rqf --ignore-unmatch .
   fi
 
-  out="$site${FOLDER:+/$FOLDER}"
-  if [ "$REMOVE" = "true" ]; then
-    node "$ARKIVIZ" publish --site "$out" --branch "$BRANCH" --default "$DEFAULT_BRANCH" --remove
-  else
-    node "$ARKIVIZ" publish "$built" --site "$out" --branch "$BRANCH" --default "$DEFAULT_BRANCH"
-  fi
+  for i in "${!sites[@]}"; do
+    read -r _ folder <<<"${sites[$i]}"
+    out="$site${folder:+/$folder}"
+    if [ "$REMOVE" = "true" ]; then
+      node "$ARKIVIZ" publish --site "$out" --branch "$BRANCH" --default "$DEFAULT_BRANCH" --remove
+    else
+      node "$ARKIVIZ" publish "$tmp/arkiviz-built-$i" --site "$out" --branch "$BRANCH" --default "$DEFAULT_BRANCH"
+    fi
+  done
 
   git -C "$site" add -A
   if git -C "$site" diff --cached --quiet; then

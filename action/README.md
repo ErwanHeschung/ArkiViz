@@ -30,10 +30,9 @@ gh-pages
 | Input | Default | |
 |---|---|---|
 | `branch` | (required) | the branch to build |
-| `workspace` | `.` | folder holding `arkiviz.yaml` |
+| `workspace` | `.` | folder holding `arkiviz.yaml`; several sites: one per line, `<folder> <folder on the pages branch>` |
 | `default-branch` | the repo's default | where the root opens, and what branches are compared with |
 | `pages-branch` | `gh-pages` | the branch Pages serves |
-| `folder` | `""` | The folder on the pages branch for this site, to keep several sites side by side |
 | `remove` | `false` | `true` takes the branch off the site |
 | `token` | none | reads private member repos on github.com |
 

@@ -2,7 +2,9 @@ name: ArkiViz site
 description: Build the architecture site for one branch and publish it to GitHub Pages, next to the other branches.
 inputs:
   workspace:
-    description: The folder holding arkiviz.yaml (or a single repo's model).
+    description: >-
+      The folder holding arkiviz.yaml (or a single repo's model). For several sites side by side, one per line as
+      "<folder> <folder on the pages branch>" (no second word: the root); they go out in one commit.
     default: .
   branch:
     description: The branch to build. Repos use their arkiviz-on/<branch> model when they have one.
@@ -13,9 +15,6 @@ inputs:
   pages-branch:
     description: The branch GitHub Pages serves.
     default: gh-pages
-  folder:
-    description: The folder on the pages branch that holds this site, for several sites side by side ("" is the root).
-    default: ""
   remove:
     description: "true to take the branch off the site (its branch was deleted)."
     default: "false"
@@ -50,6 +49,5 @@ runs:
         BRANCH: ${{ inputs.branch }}
         DEFAULT_BRANCH: ${{ inputs.default-branch }}
         PAGES_BRANCH: ${{ inputs.pages-branch }}
-        FOLDER: ${{ inputs.folder }}
         REMOVE: ${{ inputs.remove }}
       run: bash "$GITHUB_ACTION_PATH/publish.sh"

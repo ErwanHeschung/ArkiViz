@@ -16,17 +16,12 @@ jobs:
   site:
     if: github.event_name != 'delete' || github.event.ref_type == 'branch'
     runs-on: ubuntu-latest
-    strategy:
-      max-parallel: 1                     # both push gh-pages
-      matrix:
-        site:
-          - { workspace: examples/shop/workspace, folder: "" }
-          - { workspace: examples/otel-demo/workspace, folder: otel-demo }
     steps:
       - uses: actions/checkout@v4
       - uses: ./action
         with:
-          workspace: ${{ matrix.site.workspace }}
-          folder: ${{ matrix.site.folder }}
+          workspace: |                    # both sites in one commit: one Pages deploy per push
+            examples/shop/workspace
+            examples/otel-demo/workspace otel-demo
           branch: ${{ github.event_name == 'delete' && github.event.ref || github.ref_name }}
           remove: ${{ github.event_name == 'delete' }}
