@@ -5,12 +5,23 @@ import s from './Track.module.css';
 
 type Point = { x: number; y: number };
 
+/** A flow step's number, as the player lists it. */
+export type StepMark = { n: number; state: 'done' | 'now' | 'next'; label?: string };
+
 export type TrackData = {
   points: Point[];
   label?: { x: number; y: number };
   text: string;
   async: boolean;
-  lamp: Exclude<Lamp, 'selected'>;
+  lamp: Exclude<Lamp, 'selected'> | 'selected' | 'next';
+  steps?: StepMark[];
+  /** While a flow plays: which ends get an arrowhead. Otherwise the call's direction. */
+  ways?: { fwd: boolean; back: boolean };
+  /** Some relation on this line says what it carries. */
+  payload: boolean;
+  open: () => void;
+  /** The played step travels against the line's direction (a reply, an event reaching its consumer). */
+  reverse?: boolean;
   distance: number;
   dim: boolean;
 };
@@ -49,26 +60,50 @@ function head(pts: Point[]): string {
   return `M${tip.x},${tip.y} L${base.x - uy * 4},${base.y + ux * 4} L${base.x + uy * 4},${base.y - ux * 4} Z`;
 }
 
+export function Steps({ marks }: { marks: StepMark[] }) {
+  return (
+    <span className={s.steps} aria-label={`step${marks.length > 1 ? 's' : ''} ${marks.map((m) => m.n).join(', ')}`}>
+      {marks.map((m) => (
+        <span key={m.n} className={s.num} data-state={m.state}>
+          {m.n}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 export const Track = memo(function Track({ id, data }: EdgeProps<TrackEdge>) {
   if (!data || data.points.length < 2) return null;
   const d = trackPath(data.points);
   const delay = { transitionDelay: `calc(var(--step) * ${data.distance})` };
   return (
-    <g className={s.track} data-lamp={data.lamp === 'off' ? undefined : data.lamp} data-dim={data.dim || undefined} data-async={data.async || undefined} style={delay}>
+    <g className={s.track} data-lamp={data.lamp === 'off' ? undefined : data.lamp} data-dim={data.dim || undefined} data-async={data.async || undefined} data-reverse={data.reverse || undefined} style={delay}>
       {/* pathLength=1 lets solid lines draw themselves in; dashed async lines fade in instead. */}
       <path id={id} d={d} className={s.rail} pathLength={data.async ? undefined : 1} />
       <path d={d} className={s.flow} />
-      <path d={head(data.points)} className={s.head} />
+      {(data.ways?.fwd ?? true) && <path d={head(data.points)} className={s.head} />}
+      {data.ways?.back && <path d={head([...data.points].reverse())} className={s.head} />}
       {data.text && data.label && (
         <EdgeLabelRenderer>
-          <div
-            className={s.label}
+          <button
+            className={`${s.label} nodrag nopan`}
             data-lamp={data.lamp}
             data-dim={data.dim || undefined}
             style={{ transform: `translate(-50%, -50%) translate(${data.label.x}px, ${data.label.y}px)` }}
+            onClick={data.open}
+            aria-label={`Line: ${data.text}${data.payload ? ', with payload' : ''}`}
           >
-            {data.text}
-          </div>
+            {data.steps
+              ? data.steps.map((m, i) => (
+                  <span key={m.n} className={s.stepLabel} data-state={m.state}>
+                    {i > 0 && <span className={s.sep} aria-hidden>·</span>}
+                    <Steps marks={[m]} />
+                    {m.label ?? data.text}
+                  </span>
+                ))
+              : data.text}
+            {data.payload && <span className={s.mark} aria-hidden>{'{ }'}</span>}
+          </button>
         </EdgeLabelRenderer>
       )}
     </g>

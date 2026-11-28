@@ -1,10 +1,15 @@
-import { Download, Maximize2, Moon, Search, Sun } from 'lucide-react';
-import type { Issue, ModelFile } from '@arkiviz/core';
+import { Download, Maximize2, Moon, Route, Search, Sun } from 'lucide-react';
+import type { FlowModel, Issue, ModelFile } from '@arkiviz/core';
 import s from './Desk.module.css';
 
 interface Props {
   file: ModelFile;
   impactOf: string | null;
+  playing: string | null;
+  notice: string | null;
+  flows: FlowModel[];
+  onPlay: (flow: string) => void;
+  onStop: () => void;
   tags: string[];
   owners: string[];
   filter: { tags: Set<string>; owners: Set<string> };
@@ -28,6 +33,32 @@ export function Desk(p: Props) {
           <span className={s.wide}>Find</span>
           <kbd className={s.kbd}>{/Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌘K' : 'Ctrl K'}</kbd>
         </button>
+        {p.flows.length > 0 && (
+          <>
+            <button className={s.button} popoverTarget="flows" data-on={p.playing ? true : undefined}>
+              <Route size={15} strokeWidth={1.75} aria-hidden />
+              <span className={s.wide}>Flows</span>
+            </button>
+            <div id="flows" popover="auto" className={s.pop}>
+              <p className={s.popTitle}>Step through a flow</p>
+              {p.flows.map((f) => (
+                <button
+                  key={f.id}
+                  className={s.item}
+                  onClick={(e) => {
+                    (e.currentTarget.closest('[popover]') as HTMLElement).hidePopover();
+                    p.onPlay(f.id);
+                  }}
+                >
+                  <span className={s.flowItem}>
+                    <span>{f.name}</span>
+                    {f.desc && <span className={s.flowDesc}>{f.desc}</span>}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
         <span className={s.filters}>
           <FilterSwitch name="Tags" values={p.tags} on={p.filter.tags} onToggle={(v) => p.onFilter('tags', v)} />
           <FilterSwitch name="Owners" values={p.owners} on={p.filter.owners} onToggle={(v) => p.onFilter('owners', v)} />
@@ -40,7 +71,20 @@ export function Desk(p: Props) {
       </div>
 
       <p className={s.hint} aria-live="polite">
-        {p.impactOf ? (
+        {p.notice ? (
+          <>
+            <span className={s.noticeLamp} aria-hidden />
+            {p.notice}
+          </>
+        ) : p.playing ? (
+          <>
+            <span className={s.playLamp} aria-hidden />
+            Playing <strong>{p.playing}</strong> · ← → to step · Esc to stop
+            <button className={s.link} onClick={p.onStop}>
+              Stop
+            </button>
+          </>
+        ) : p.impactOf ? (
           <>
             <span className={s.impactLamp} aria-hidden />
             Showing what depends on <strong>{p.impactOf}</strong>

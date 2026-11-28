@@ -47,6 +47,10 @@
 .hint strong { color: var(--desk-ink); font-weight: 650; }
 .impactLamp { width: 9px; height: 9px; border-radius: 1px; background: var(--lamp-occupied); box-shadow: 0 0 8px var(--lamp-occupied); }
 
+.playLamp { width: 9px; height: 9px; border-radius: 50%; background: var(--lamp-route); box-shadow: 0 0 8px var(--lamp-route); }
+.noticeLamp { width: 8px; height: 8px; background: var(--lamp-route); transform: rotate(45deg); }
+.flowItem { display: flex; flex-direction: column; gap: 2px; text-align: left; }
+.flowDesc { color: var(--desk-ink-2); font-size: var(--text-sm); }
 .status { gap: 8px; font-weight: 500; }
 .statusLamp { width: 8px; height: 8px; border-radius: 50%; background: var(--lamp-ok); }
 .status[data-warn] .statusLamp { background: var(--lamp-route); border-radius: 1px; transform: rotate(45deg); }

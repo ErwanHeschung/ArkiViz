@@ -2,10 +2,11 @@ import { memo, type CSSProperties } from 'react';
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import { Maximize2 } from 'lucide-react';
 import { KIND, Outline } from './kinds.tsx';
+import { Steps, type StepMark } from './Track.tsx';
 import type { Dir } from './layout.ts';
 import s from './Plate.module.css';
 
-export type Lamp = 'off' | 'selected' | 'route' | 'occupied';
+export type Lamp = 'off' | 'selected' | 'route' | 'occupied' | 'trail';
 
 export type PlateData = {
   name: string;
@@ -18,6 +19,10 @@ export type PlateData = {
   inside: number;
   lamp: Lamp;
   distance?: number;
+  /** Part of the step being played. */
+  step?: boolean;
+  /** Numbers of the flow steps that happen inside this plate on this level. */
+  steps?: StepMark[];
   dim: boolean;
   order: number;
   w: number;
@@ -42,6 +47,7 @@ export const Plate = memo(function Plate({ data }: NodeProps<PlateNode>) {
       data-dir={data.dir}
       data-lamp={lamp}
       data-dim={data.dim || undefined}
+      data-step={data.step || undefined}
       style={{ width: data.w, height: data.h, '--i': data.order, transitionDelay: `calc(var(--step) * ${data.distance ?? 0})` } as CSSProperties}
     >
       <Handle type="target" position={data.dir === 'RIGHT' ? Position.Left : Position.Top} className={s.handle} isConnectable={false} />
@@ -64,6 +70,11 @@ export const Plate = memo(function Plate({ data }: NodeProps<PlateNode>) {
       {lamp === 'occupied' && data.distance !== undefined && (
         <span className={s.distance} title={`${data.distance} hop${data.distance > 1 ? 's' : ''} from the selection on this level`}>
           D{data.distance}
+        </span>
+      )}
+      {data.steps && (
+        <span className={s.inside} title="Steps that happen inside">
+          <Steps marks={data.steps} />
         </span>
       )}
       <span className={s.lamp} aria-hidden />

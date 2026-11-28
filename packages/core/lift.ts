@@ -11,6 +11,8 @@ export interface ViewEdge {
   labels: string[];
   count: number;
   async: boolean;
+  /** Indices into graph.relations of the relations this line merges. */
+  relations: number[];
 }
 
 export interface View {
@@ -42,7 +44,7 @@ export function view(g: Graph, focus: string | null): View {
   const edges = new Map<string, ViewEdge>();
 
   const touches = (id: string) => focus === null || overlaps(g, id, focus);
-  for (const r of g.relations) {
+  for (const [i, r] of g.relations.entries()) {
     if (!touches(r.from) && !touches(r.to)) continue; // two outsiders talking: not this view's business
     const from = project(g, focus, r.from);
     const to = project(g, focus, r.to);
@@ -51,8 +53,9 @@ export function view(g: Graph, focus: string | null): View {
       if (!nodes.has(id)) nodes.set(id, { id, role: id === focus ? 'focus' : 'context' });
     }
     const key = `${from}\n${to}`;
-    const e = edges.get(key) ?? { from, to, labels: [], count: 0, async: false };
+    const e = edges.get(key) ?? { from, to, labels: [], count: 0, async: false, relations: [] };
     e.count++;
+    e.relations.push(i);
     if (r.label && !e.labels.includes(r.label)) e.labels.push(r.label);
     if (r.kind === 'async') e.async = true;
     edges.set(key, e);

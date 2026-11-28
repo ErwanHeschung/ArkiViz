@@ -19,7 +19,12 @@ containers:
   gateway: { name: API gateway, kind: gateway, tech: Envoy, desc: Front door for the app that checks auth and rate limits }
 relations:
   - { from: frontend.catalog-page, to: bff, label: GET /products }
-  - { from: frontend.cart, to: payments:api.checkout, label: POST /pay }
+  - from: frontend.cart
+    to: payments:api.checkout
+    label: POST /pay
+    payload:
+      request: payments:contracts/api.yaml#/components/schemas/PayRequest
+      response: payments:contracts/api.yaml#/components/schemas/PayResult
   - { from: bff, to: catalog:api, label: product queries }
   - { from: app, to: gateway, label: HTTPS }
   - { from: gateway, to: bff, label: /api }

@@ -2,12 +2,16 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { ArrowUp } from 'lucide-react';
 import { toPng, toSvg } from 'html-to-image';
-import { children, view as viewOf } from '@arkiviz/core';
+import { children, project, view as viewOf } from '@arkiviz/core';
 import { fetchModel, ownerOf, tagsOf, type Model } from './model.ts';
 import { Panel, type Mode } from './Panel.tsx';
 import { Desk } from './Desk.tsx';
 import { Schedule } from './Schedule.tsx';
 import { Find } from './Find.tsx';
+import { Player } from './Player.tsx';
+import { Line } from './Line.tsx';
+import { edgeKey } from './layout.ts';
+import { levelFor, playFlow, playPath } from './play.ts';
 import s from './App.module.css';
 
 type Theme = 'light' | 'dark';
@@ -16,12 +20,31 @@ interface Place {
   focus: string | null;
   sel: string | null;
   mode: Mode;
+  /** Playing a charted flow (its id) or a found path ("from~to"), at a step, with the forks picked. */
+  flow: string | null;
+  path: string | null;
+  /** An open line, by its key on the current level. */
+  line: string | null;
+  step: number;
+  picks: Record<string, string>;
 }
+
+const NOT_PLAYING = { flow: null, path: null, step: 0, picks: {}, line: null };
 
 function readUrl(): Place {
   const q = new URLSearchParams(location.search);
   const mode = q.get('mode');
-  return { focus: q.get('view'), sel: q.get('sel'), mode: mode === 'impact' ? mode : 'explore' };
+  const picks = Object.fromEntries(q.getAll('pick').map((p) => [p.slice(0, p.indexOf(':')), p.slice(p.indexOf(':') + 1)]));
+  return {
+    focus: q.get('view'),
+    sel: q.get('sel'),
+    mode: mode === 'impact' ? mode : 'explore',
+    flow: q.get('flow'),
+    path: q.get('path'),
+    line: q.get('line'),
+    step: Math.max(0, Number(q.get('step') ?? 1) - 1) || 0,
+    picks,
+  };
 }
 
 function writeUrl(p: Place, push: boolean) {
@@ -29,6 +52,11 @@ function writeUrl(p: Place, push: boolean) {
   if (p.focus) q.set('view', p.focus);
   if (p.sel) q.set('sel', p.sel);
   if (p.mode !== 'explore') q.set('mode', p.mode);
+  if (p.flow) q.set('flow', p.flow);
+  if (p.path) q.set('path', p.path);
+  if (p.line) q.set('line', p.line);
+  if ((p.flow || p.path) && p.step) q.set('step', String(p.step + 1));
+  for (const [k, v] of Object.entries(p.picks)) q.append('pick', `${k}:${v}`);
   const url = `${location.pathname}${q.size ? `?${q}` : ''}`;
   if (url !== `${location.pathname}${location.search}`) history[push ? 'pushState' : 'replaceState'](null, '', url);
 }
@@ -47,7 +75,13 @@ export function App() {
   const [model, setModel] = useState<Model | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [place, setPlace] = useState<Place>(readUrl);
-  const [finding, setFinding] = useState(false);
+  const [finding, setFinding] = useState<false | 'go' | 'path'>(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 6000);
+    return () => clearTimeout(t);
+  }, [notice]);
   const [filter, setFilter] = useState({ tags: new Set<string>(), owners: new Set<string>() });
   const [theme, setTheme] = useState<Theme>(initialTheme);
 
@@ -68,6 +102,32 @@ export function App() {
   const focus = graph && place.focus && graph.elements.has(place.focus) ? place.focus : null;
   const sel = graph && place.sel && graph.elements.has(place.sel) ? place.sel : null;
   const view = useMemo(() => (graph ? viewOf(graph, focus) : null), [graph, focus]);
+  const flows = useMemo(() => model?.file.flows ?? [], [model]);
+
+  const play = useMemo(() => {
+    if (!graph) return null;
+    if (place.flow) {
+      const f = flows.find((x) => x.id === place.flow);
+      return f ? playFlow(f, place.picks) : null;
+    }
+    const [a, b] = place.path?.split('~') ?? [];
+    return a && b && graph.elements.has(a) && graph.elements.has(b) ? playPath(graph, a, b) : null;
+  }, [graph, flows, place.flow, place.path, place.picks]);
+  const at = play ? Math.min(place.step, play.steps.length - 1) : 0;
+  const current = play?.steps[at];
+  /** Is a step drawn on the level focused on `f`: both ends show as plates there. */
+  const drawn = (f: string | null, st: { from: string; to: string }) => {
+    const ids = new Set((f === focus && view ? view : viewOf(graph!, f)).nodes.map((n) => n.id));
+    return ids.has(project(graph!, f, st.from)) && ids.has(project(graph!, f, st.to));
+  };
+  const openLine = !play && place.line ? view?.edges.find((e) => edgeKey(e.from, e.to) === place.line) : undefined;
+  const stepHere = (() => {
+    if (!current || !graph) return { drawn: true as const };
+    if (!drawn(focus, current)) return { drawn: false as const };
+    const [a, b] = [project(graph, focus, current.from), project(graph, focus, current.to)];
+    const e = graph.elements.get(a);
+    return a === b && a !== focus && e && children(graph, a).length ? { drawn: true as const, inside: { id: a, name: e.name } } : { drawn: true as const };
+  })();
 
   const go = useCallback((next: Partial<Place>, push = false) => {
     setPlace((p) => {
@@ -80,26 +140,51 @@ export function App() {
   const descend = useCallback(
     (id: string) => {
       if (!graph || children(graph, id).length === 0) return;
-      swap('in', () => go({ focus: id, sel: null }, true));
+      swap('in', () => go({ focus: id, sel: null, line: null }, true));
     },
     [graph, go],
   );
-  const ascendTo = (id: string | null) => swap('out', () => go({ focus: id, sel: focus }, true));
+  const ascendTo = (id: string | null) => swap('out', () => go({ focus: id, sel: focus, line: null }, true));
+
+  /** Start playing; if its first step is not drawn on this level, move to where it is. */
+  const startPlay = (what: { flow: string } | { path: string }, first: { from: string; to: string }) => {
+    const level = drawn(focus, first) ? focus : levelFor(graph!, first.from, first.to);
+    const next = { ...NOT_PLAYING, ...what, mode: 'explore' as const };
+    if (level === focus) go(next, true);
+    else swap('in', () => go({ ...next, focus: level }, true));
+  };
+  const playFlowById = (id: string) => {
+    const f = flows.find((x) => x.id === id);
+    if (f) startPlay({ flow: id }, playFlow(f, {}).steps[0]!);
+  };
+  const tracePath = (to: string) => {
+    if (!sel || !graph) return;
+    const found = playPath(graph, sel, to);
+    const name = (id: string) => graph.elements.get(id)?.name ?? id;
+    if (!found) return setNotice(`No chain of calls leads from ${name(sel)} to ${name(to)}`);
+    setNotice(null);
+    startPlay({ path: `${sel}~${to}` }, found.steps[0]!);
+  };
+  const stepTo = (n: number) => play && go({ step: Math.max(0, Math.min(n, play.steps.length - 1)) });
   /** Jump to any element: show the level it lives on, with it selected. */
   const reveal = (id: string) => {
     const parent = graph?.elements.get(id)?.parent ?? null;
-    swap('in', () => go({ focus: parent, sel: id }, true));
+    swap('in', () => go({ focus: parent, sel: id, line: null }, true));
   };
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setFinding(true);
+        setFinding('go');
         return;
       }
       if (finding || (e.target as HTMLElement).closest('input, dialog, [popover]')) return;
-      if (e.key === 'Escape') {
+      if (play && e.key === 'ArrowRight') stepTo(at + 1);
+      else if (play && e.key === 'ArrowLeft') stepTo(at - 1);
+      else if (play && e.key === 'Escape') go(NOT_PLAYING);
+      else if (place.line && e.key === 'Escape') go({ line: null });
+      else if (e.key === 'Escape') {
         if (place.mode === 'impact') go({ mode: 'explore' });
         else if (sel) go({ sel: null });
         else if (focus) ascendTo(graph?.elements.get(focus)?.parent ?? null);
@@ -160,7 +245,19 @@ export function App() {
 
   return (
     <main className={s.app}>
-      <Panel graph={graph} view={view} selected={sel} mode={sel ? place.mode : 'explore'} matches={matches} onSelect={(id) => go({ sel: id })} onDescend={descend} />
+      <Panel
+        graph={graph}
+        view={view}
+        selected={sel}
+        mode={sel && !play ? place.mode : 'explore'}
+        play={play ? { steps: play.steps, at } : null}
+        line={openLine ? place.line : null}
+        side={!!(play || sel || openLine)}
+        matches={matches}
+        onSelect={(id) => go({ sel: id, line: null })}
+        onLine={(key) => go({ line: key, sel: null, mode: 'explore' })}
+        onDescend={descend}
+      />
 
       <nav className={s.crumbs} aria-label="Level">
         {focus && (
@@ -204,10 +301,28 @@ export function App() {
         </div>
       )}
 
-      {sel && (
+      {play ? (
+        <Player
+          graph={graph}
+          play={play}
+          at={at}
+          here={stepHere}
+          onStep={stepTo}
+          onPick={(key, option) => go({ picks: { ...place.picks, [key]: option } })}
+          onShowStep={() => current && swap('in', () => go({ focus: levelFor(graph, current.from, current.to) }, true))}
+          onOpen={descend}
+          onGo={reveal}
+          onClose={() => go(NOT_PLAYING)}
+        />
+      ) : openLine ? (
+        <Line graph={graph} edge={openLine} onGo={reveal} onClose={() => go({ line: null })} />
+      ) : sel && (
         <Schedule
           graph={graph}
           id={sel}
+          flows={flows}
+          onPlay={playFlowById}
+          onTrace={() => setFinding('path')}
           onGo={reveal}
           onDescend={descend}
           impactOn={place.mode === 'impact'}
@@ -218,13 +333,18 @@ export function App() {
 
       <Desk
         file={model.file}
-        impactOf={place.mode === 'impact' && sel ? graph.elements.get(sel)!.name : null}
+        impactOf={place.mode === 'impact' && sel && !play ? graph.elements.get(sel)!.name : null}
+        playing={play?.name ?? null}
+        notice={notice}
+        flows={flows}
+        onPlay={playFlowById}
+        onStop={() => go(NOT_PLAYING)}
         tags={lists.tags}
         owners={lists.owners}
         filter={filter}
         theme={theme}
         onExitImpact={() => go({ mode: 'explore' })}
-        onFind={() => setFinding(true)}
+        onFind={() => setFinding('go')}
         onFilter={(kind, v) =>
           setFilter((f) => {
             const next = new Set(f[kind]);
@@ -243,7 +363,13 @@ export function App() {
         }
       />
 
-      <Find graph={graph} open={finding} onClose={() => setFinding(false)} onGo={reveal} />
+      <Find
+        graph={graph}
+        open={!!finding}
+        placeholder={finding === 'path' && sel ? `Trace a path from ${graph.elements.get(sel)!.name} to…` : undefined}
+        onClose={() => setFinding(false)}
+        onGo={finding === 'path' ? tracePath : reveal}
+      />
     </main>
   );
 }

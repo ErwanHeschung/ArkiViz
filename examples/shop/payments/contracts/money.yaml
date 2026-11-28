@@ -1,0 +1,7 @@
+Money:
+  type: object
+  description: An amount in minor units (cents)
+  required: [value, currency]
+  properties:
+    value: { type: integer, description: In cents }
+    currency: { type: string, description: ISO 4217, enum: [EUR, USD, GBP] }

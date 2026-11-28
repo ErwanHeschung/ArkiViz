@@ -55,4 +55,20 @@
 .rel:hover { background: var(--panel); }
 .relName { font-weight: 640; font-stretch: 82%; letter-spacing: 0.05em; text-transform: uppercase; font-size: var(--text-sm); }
 .relLabel { display: flex; gap: 8px; align-items: center; color: var(--ink-2); font-size: var(--text-md); }
+.relPayload { padding: 0 6px 8px; border-bottom: 1px solid var(--schedule-rule); }
+.relPayload > div { margin-top: 0; }
+.relName svg { vertical-align: -1px; margin-right: 2px; color: var(--lamp-route); }
 .async { padding: 0 5px; border: 1px dashed var(--ink-2); border-radius: 2px; font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.06em; }
+
+/* The line sheet: one block per relation. */
+.meta { margin: 0; color: var(--ink-2); font-size: var(--text-sm); }
+.arrow { vertical-align: -2px; color: var(--ink-2); }
+.relation { padding: 10px 0 12px; border-bottom: 1px solid var(--schedule-rule); }
+.ends { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; color: var(--ink-2); }
+.endLink {
+  padding: 0; border: 0; background: none; cursor: pointer; color: var(--ink);
+  font-weight: 640; font-stretch: 82%; letter-spacing: 0.05em; text-transform: uppercase; font-size: var(--text-sm);
+  text-decoration: underline; text-decoration-color: var(--schedule-rule); text-underline-offset: 3px;
+}
+.endLink:hover { text-decoration-color: var(--ink); }
+.relation .relLabel { margin: 0; }

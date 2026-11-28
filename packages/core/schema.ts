@@ -24,11 +24,24 @@ export const Container = z.strictObject({
   components: z.record(Name, Leaf).optional(),
 });
 
+/**
+ * What travels on a relation. Each side is either a ref into a contract file
+ * (`contracts/api.yaml#/components/schemas/Pay`, OpenAPI / AsyncAPI / JSON Schema)
+ * or inline fields: `{ id: string, amount: integer, note?: string, items: [{ sku: string }] }`.
+ */
+export const PayloadSide = z.union([z.string(), z.record(z.string(), z.unknown())]);
+export const Payload = z.strictObject({
+  request: PayloadSide.optional(),
+  response: PayloadSide.optional(),
+  message: PayloadSide.optional(),
+});
+
 export const Relation = z.strictObject({
   from: z.string(),
   to: z.string(),
   label: z.string().optional(),
   kind: z.enum(['sync', 'async']).optional(),
+  payload: Payload.optional(),
 });
 
 /** What one repo says about itself. */
@@ -44,3 +57,34 @@ export type Leaf = z.infer<typeof Leaf>;
 export type Container = z.infer<typeof Container>;
 export type Relation = z.infer<typeof Relation>;
 export type Slice = z.infer<typeof Slice>;
+export type Payload = z.infer<typeof Payload>;
+
+/** The workspace: what no single repo owns. Repos by path for now (git remotes come with M3). */
+export const Workspace = z.strictObject({
+  name: z.string().optional(),
+  desc: z.string().optional(),
+  repos: z.record(Name, z.strictObject({ path: z.string() })).optional(),
+  actors: z.record(Name, Leaf).optional(),
+  externals: z.record(Name, Leaf).optional(),
+  relations: z.array(Relation).optional(),
+});
+export type Workspace = z.infer<typeof Workspace>;
+
+/** A path through the system, step by step. `branch` holds alternatives (success / declined / timeout). */
+export const Step = z.strictObject({
+  from: z.string(),
+  to: z.string(),
+  label: z.string().optional(),
+  note: z.string().optional(),
+});
+export type Step = z.infer<typeof Step>;
+export type FlowItem = Step | { branch: Record<string, FlowItem[]> };
+export const FlowItem: z.ZodType<FlowItem> = z.lazy(() => z.union([Step, z.strictObject({ branch: z.record(Name, z.array(FlowItem)) })]));
+
+export const Flow = z.strictObject({
+  name: z.string(),
+  desc: z.string().optional(),
+  actor: z.string().optional(),
+  steps: z.array(FlowItem).min(1),
+});
+export type Flow = z.infer<typeof Flow>;

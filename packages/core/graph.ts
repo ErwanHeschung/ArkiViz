@@ -1,4 +1,9 @@
-import type { Kind, Leaf, Slice } from './schema.ts';
+import type { Kind, Leaf, Slice, Workspace } from './schema.ts';
+import type { Schema } from './payload.ts';
+import type { FlowModel } from './flow.ts';
+
+/** The scope of everything the workspace declares (actors, shared externals, cross-repo flows). */
+export const WORKSPACE = 'workspace';
 
 export type Level = 'system' | 'container' | 'component' | 'external';
 
@@ -21,6 +26,7 @@ export interface Edge {
   to: string;
   label?: string;
   kind?: 'sync' | 'async';
+  payload?: { request?: Schema; response?: Schema; message?: Schema };
 }
 
 export interface Graph {
@@ -47,7 +53,7 @@ export function scopeOf(id: string): string {
 }
 
 /** Merge slices into one graph. Never throws: problems come back as issues. */
-export function buildGraph(slices: Slice[]): { graph: Graph; issues: Issue[] } {
+export function buildGraph(slices: Slice[], workspace?: Workspace): { graph: Graph; issues: Issue[] } {
   const elements = new Map<string, Element>();
   const relations: Edge[] = [];
   const issues: Issue[] = [];
@@ -75,7 +81,17 @@ export function buildGraph(slices: Slice[]): { graph: Graph; issues: Issue[] } {
     }
   }
 
-  const loaded = new Set(slices.map((s) => s.system));
+  // The workspace adds top-level actors and externals; it is not a system itself.
+  if (workspace) {
+    for (const [x, xMeta] of Object.entries(workspace.actors ?? {})) {
+      add(WORKSPACE, { id: `${WORKSPACE}:${x}`, level: 'external', parent: null }, { kind: 'person', ...xMeta });
+    }
+    for (const [x, xMeta] of Object.entries(workspace.externals ?? {})) {
+      add(WORKSPACE, { id: `${WORKSPACE}:${x}`, level: 'external', parent: null }, xMeta);
+    }
+  }
+
+  const loaded = new Set([...slices.map((s) => s.system), ...(workspace ? [WORKSPACE] : [])]);
   const endpoint = (ref: string, scope: string): string | null => {
     const id = resolve(ref, scope);
     if (elements.has(id)) return id;
@@ -92,14 +108,16 @@ export function buildGraph(slices: Slice[]): { graph: Graph; issues: Issue[] } {
     return target;
   };
 
-  for (const s of slices) {
-    for (const r of s.relations ?? []) {
-      const from = endpoint(r.from, s.system);
-      const to = endpoint(r.to, s.system);
+  const sources = [...slices.map((s) => ({ scope: s.system, relations: s.relations })), { scope: WORKSPACE, relations: workspace?.relations }];
+  for (const { scope, relations: rs } of sources) {
+    for (const r of rs ?? []) {
+      const from = endpoint(r.from, scope);
+      const to = endpoint(r.to, scope);
       if (!from || !to) continue;
-      if (scopeOf(from) !== s.system) error(s.system, `relation ${from} -> ${to} must start in ${s.system}`);
-      else if (from === to) error(s.system, `relation ${from} points to itself`);
-      else relations.push({ ...r, from, to });
+      if (scopeOf(from) !== scope) error(scope, `relation ${from} -> ${to} must start in ${scope}`);
+      else if (from === to) error(scope, `relation ${from} points to itself`);
+      // Payload sides arrive already resolved to schemas (the CLI reads contract files).
+      else relations.push({ ...r, from, to } as Edge);
     }
   }
 
@@ -110,12 +128,13 @@ export function buildGraph(slices: Slice[]): { graph: Graph; issues: Issue[] } {
 export interface ModelFile {
   elements: Element[];
   relations: Edge[];
+  flows: FlowModel[];
   issues: Issue[];
   meta: { builtAt: string; commit?: string; sources: string[] };
 }
 
-export function toModelFile(g: Graph, issues: Issue[], meta: ModelFile['meta']): ModelFile {
-  return { elements: [...g.elements.values()], relations: g.relations, issues, meta };
+export function toModelFile(g: Graph, flows: FlowModel[], issues: Issue[], meta: ModelFile['meta']): ModelFile {
+  return { elements: [...g.elements.values()], relations: g.relations, flows, issues, meta };
 }
 
 export function fromModelFile(m: ModelFile): Graph {

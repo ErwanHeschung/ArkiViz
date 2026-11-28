@@ -9,6 +9,7 @@ export async function fetchModel(): Promise<Model> {
   const res = await fetch('./model.json', { cache: 'no-store' });
   if (!res.ok) throw new Error(`model.json answered ${res.status}`);
   const file = (await res.json()) as ModelFile;
+  file.flows ??= []; // model.json written before flows existed
   return { file, graph: fromModelFile(file) };
 }
 

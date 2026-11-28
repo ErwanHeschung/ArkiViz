@@ -37,14 +37,45 @@
 .track[data-lamp] .rail { stroke-width: 3; filter: drop-shadow(0 0 4px color-mix(in srgb, var(--lit) 55%, transparent)); }
 .track[data-lamp='route'] { --lit: var(--lamp-route); }
 .track[data-lamp='occupied'] { --lit: var(--lamp-occupied); }
+.track[data-lamp='selected'] { --lit: var(--ink); }
 .track[data-lamp] .rail { stroke: var(--lit); }
 .track[data-lamp] .head { fill: var(--lit); }
 .track[data-lamp] .flow { stroke: var(--surface); stroke-width: 2.5; opacity: 1; animation-duration: 0.9s; }
 
+/* Played: steps done stay amber without glow or traffic; the current step's traffic runs the way it travels. */
+.track[data-lamp='trail'] { --lit: var(--lamp-route); }
+.track[data-lamp='trail'] .rail { stroke-width: 2.25; filter: none; }
+.track[data-lamp='trail'] .flow { display: none; }
+.track[data-reverse] .flow { animation-direction: reverse; }
+
+/* Steps still to come: the flow's way ahead, drawn faint so the whole path reads at once. */
+.track[data-lamp='next'] { --lit: var(--lamp-route); }
+.track[data-lamp='next'] .rail { stroke-width: 2; filter: none; stroke-dasharray: 2 5; animation: none; }
+.track[data-lamp='next'] .head { fill: var(--lamp-route); opacity: 0.6; }
+.track[data-lamp='next'] .flow { display: none; }
+
+/* Step numbers, matching the player's list: ring when done or next, filled for the current step. */
+.steps { display: inline-flex; gap: 3px; margin-left: -4px; }
+.num {
+  min-width: 18px; height: 18px; padding: 0 4px; display: inline-grid; place-items: center; border-radius: 9px;
+  border: 1.5px solid var(--lamp-route); background: var(--surface); color: var(--ink);
+  font-size: var(--text-xs); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1;
+}
+.num[data-state='next'] { border-color: var(--schedule-rule); color: var(--ink-2); }
+.num[data-state='now'] { background: var(--lamp-route); color: #141816; box-shadow: 0 0 8px var(--lamp-route); }
+
+.stepLabel { display: inline-flex; align-items: center; gap: 6px; }
+.stepLabel[data-state='next'] { color: var(--ink-2); }
+.sep { color: var(--ink-2); margin: 0 2px 0 -2px; }
+
 /* Label: a small pill riding the line, same surface as the key and the schedule. */
 .label {
   position: absolute;
-  pointer-events: none;
+  pointer-events: all;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 2px 8px;
   border-radius: 999px;
   background: var(--surface);
@@ -57,9 +88,13 @@
   white-space: nowrap;
   transition: opacity 160ms var(--ease), border-color var(--step) linear, color var(--step) linear;
 }
+.label:hover { border-color: var(--ink-2); color: var(--ink); }
 .label[data-dim] { opacity: 0.25; }
+.mark { font-family: var(--mono); font-size: var(--text-xs); font-weight: 700; color: var(--ink-2); letter-spacing: -0.04em; }
 .label[data-lamp] { color: var(--ink); }
-.label[data-lamp='route'] { border-color: var(--lamp-route); }
+.label[data-lamp='route'], .label[data-lamp='trail'] { border-color: var(--lamp-route); }
+.label[data-lamp='next'] { color: var(--ink-2); }
+.label[data-lamp='selected'] { border-color: var(--ink); border-width: 1.5px; }
 .label[data-lamp='occupied'] { border-color: var(--lamp-occupied); }
 
 @media (prefers-reduced-motion: reduce) {

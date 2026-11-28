@@ -21,10 +21,20 @@ externals:
   stripe: { desc: Charges the card on our behalf }
 relations:
   - { from: api.checkout, to: api.fraud, label: score payment }
-  - { from: api.checkout, to: stripe, label: charge card }
+  - from: api.checkout
+    to: stripe
+    label: charge card
+    payload:
+      request: { amount: integer, currency: string, source: string, "idempotencyKey?": string }
+      response: { id: string, status: "succeeded|failed", "failureCode?": string }
   - { from: api.checkout, to: api.ledger, label: writes entry }
   - { from: api.ledger, to: db, label: SQL }
-  - { from: api.ledger, to: events, label: payment.settled, kind: async }
+  - from: api.ledger
+    to: events
+    label: payment.settled
+    kind: async
+    payload:
+      message: { paymentId: string, cartId: string, amount: { value: integer, currency: "EUR|USD|GBP" }, settledAt: string }
   - { from: api.fraud, to: cache, label: risk scores }
   - { from: reconciler, to: events, label: consumes payment.settled, kind: async }
   - { from: reconciler, to: receipts, label: writes PDFs }

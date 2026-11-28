@@ -290,14 +290,24 @@ Shape outline in the kind colour on the surface; a 30px icon chip; NAME / role l
 | Event (async) | same, dashed `6 5` | every 44px, 2.6s loop |
 | Selected route | 3px amber + soft glow | surface-coloured, 0.9s loop |
 | Depends on selection | 3px red + soft glow | surface-coloured, 0.9s loop |
+| Current step (flow player) | 3px amber + soft glow | surface-coloured, runs the way the step travels (reversed for replies and consumed events) |
+| Steps done | 2.25px amber, no glow | none |
+| Steps to come | 2px amber dotted `2 5`, arrowhead at 60% | none |
+| Open line | 3px ink | surface-coloured |
 
-Labels are UI-size pills on the surface with a 1px sheet-rule border, placed clear of plates; a lit label takes the lamp colour on its border. The **key** (top-right sheet) lists only the kinds and line types present on the level, drawn with the panel's own strokes and a 20px swatch per kind.
+Labels are UI-size pills on the surface with a 1px sheet-rule border, placed clear of plates; a lit label takes the lamp colour on its border. Labels are buttons: clicking one (or the line) opens the line sheet. A line that carries a payload ends its label with a mono `{ }` mark. The **key** (top-right sheet) lists only the kinds and line types present on the level, drawn with the panel's own strokes and a 20px swatch per kind.
 
 ### Control desk
 Dark 56px strip: Find (Ctrl/Cmd K), Tags and Owners filters, a one-line hint (or the impact banner with Done), status button, export, theme. Buttons: 34px, 3px radius, desk-raised with desk-rule border; hover brightens the border; an active filter takes an amber border. Popovers anchor above their button.
 
 ### Schedule
 Details sheet on the right (bottom sheet on phones): title, mono id, role sentence, a ruled dl (caps dt), outlined actions (Open its N parts; Show / Hide impact with a red lamp), and relation lists by direction with async marked by a dashed tag.
+
+### Flow player
+Takes the schedule's place (same sheet; 46vh bottom sheet on phones). Title + "Flow · N steps · forks" meta; a current-step card with a 1px amber border: prev / "Step n of N" / next (34px), FROM → TO as underlined caps links, label, note, a contextual action (show where it happens / open it), the payload. Then a ruled numbered step list: number rings go amber for done, filled amber for now (row tinted 12%); forks sit before their first step as "Then" plus pill options, the chosen one amber. Plates of the current step take an amber 3px outline. The whole flow is drawn at once and numbered like the list: each line's label lists its steps, each number followed by that step's own label (a reply reads "5 402 card declined", not the call's label), and arrowheads sit where the played steps arrive (both ends when a line is travelled both ways), and a plate carries (top-left, on its outline) the numbers of steps that happen inside it on this level; 18px rings, amber for done, Sheet Rule for to come, filled amber with glow for now. Stepping never re-lays out or moves the camera unless the current step is out of view; only the current line redraws. Desk hint: "Playing X · ← → to step · Esc to stop". Keys: ←/→ step, Esc stops.
+
+### Line sheet and payloads
+The line sheet (same sheet) lists each relation a line merges: FROM → TO links, label, async tag, payload. A payload is a stack of native `<details>` (Request / Response / Message, schema title in mono at the right), each a ruled field tree: mono field name, type in Ink 2 (enums as `a | b`, arrays as `T[]`, format after a dot), "optional" in italics, description below, nested fields indented behind a 1px rule; the contract ref sits at the bottom in mono. Only the first side starts open, and only on wide screens.
 
 ### Find
 Modal dialog on the desk layer: 52px input, results show NAME, kind line and id; the active row gets an amber dot. Arrow keys and Enter.
@@ -333,3 +343,4 @@ Easing: `cubic-bezier(0.16, 1, 0.3, 1)` throughout; lamps step linear.
 - **Don't** give context elements (other systems, externals, stubs) a surface of their own; they stay dashed.
 - **Don't** add a second typeface; names are Archivo condensed caps, ids are mono.
 - **Don't** hide Open behind double-click only; the Open button is always visible on elements with an inside.
+- **Don't** open a new kind of overlay for a new detail: flows, paths and lines all use the schedule sheet.

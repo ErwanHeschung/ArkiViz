@@ -41,7 +41,13 @@
 .rail { fill: none; stroke: var(--line); stroke-width: 1.75; stroke-linecap: round; }
 .head { fill: var(--line); }
 .line[data-line='async'] .rail { stroke-dasharray: 6 5; }
-.line[data-line='route'] { --lit: var(--lamp-route); }
+.line[data-line='route'], .line[data-line='step'], .line[data-line='trail'] { --lit: var(--lamp-route); }
 .line[data-line='impact'] { --lit: var(--lamp-occupied); }
-.line[data-line='route'] .rail, .line[data-line='impact'] .rail { stroke: var(--lit); stroke-width: 3; }
-.line[data-line='route'] .head, .line[data-line='impact'] .head { fill: var(--lit); }
+.line:is([data-line='route'], [data-line='impact'], [data-line='step'], [data-line='trail']) .rail { stroke: var(--lit); stroke-width: 3; }
+.line[data-line='trail'] .rail { stroke-width: 2; }
+.line[data-line='next'] { --lit: var(--lamp-route); }
+.line[data-line='next'] .rail { stroke: var(--lamp-route); stroke-width: 2; stroke-dasharray: 2 4; }
+.line[data-line='next'] .head { fill: var(--lamp-route); opacity: 0.6; }
+.line[data-line='line'] .rail { stroke: var(--ink); stroke-width: 3; }
+.line[data-line='line'] .head { fill: var(--ink); }
+.line:is([data-line='route'], [data-line='impact'], [data-line='step'], [data-line='trail']) .head { fill: var(--lit); }

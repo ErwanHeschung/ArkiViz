@@ -1,11 +1,15 @@
-import { CornerRightDown, X } from 'lucide-react';
-import { ancestry, dependents, type Graph } from '@arkiviz/core';
+import { CornerRightDown, Play, Route, X } from 'lucide-react';
+import { ancestry, dependents, flowsThrough, type Edge, type FlowModel, type Graph } from '@arkiviz/core';
+import { Payload } from './Payload.tsx';
 import { childCount, ownerOf, subline, tagsOf } from './model.ts';
 import s from './Schedule.module.css';
 
 interface Props {
   graph: Graph;
   id: string;
+  flows: FlowModel[];
+  onPlay: (flow: string) => void;
+  onTrace: () => void;
   onGo: (id: string) => void;
   onDescend: (id: string) => void;
   impactOn: boolean;
@@ -16,7 +20,7 @@ interface Props {
 const inside = (g: Graph, id: string, root: string) => ancestry(g, id).includes(root);
 
 /** The circuit schedule: everything the panel knows about one plate. */
-export function Schedule({ graph, id, onGo, onDescend, impactOn, onImpact, onClose }: Props) {
+export function Schedule({ graph, id, flows, onPlay, onTrace, onGo, onDescend, impactOn, onImpact, onClose }: Props) {
   const e = graph.elements.get(id);
   if (!e) return null;
   const calls = graph.relations.filter((r) => inside(graph, r.from, id) && !inside(graph, r.to, id));
@@ -26,6 +30,7 @@ export function Schedule({ graph, id, onGo, onDescend, impactOn, onImpact, onClo
   const kids = childCount(graph, id);
   const tags = tagsOf(graph, id);
   const name = (ref: string) => graph.elements.get(ref)?.name ?? ref;
+  const through = flowsThrough(graph, flows, id);
 
   return (
     <aside id="schedule" className={s.schedule} aria-label={`Schedule for ${e.name}`}>
@@ -87,7 +92,31 @@ export function Schedule({ graph, id, onGo, onDescend, impactOn, onImpact, onClo
           <span className={s.lamp} aria-hidden />
           {impact === 0 ? 'Nothing depends on it' : impactOn ? 'Hide impact' : `Show the ${impact} that depend${impact > 1 ? '' : 's'} on it`}
         </button>
+        <button className={s.action} onClick={onTrace}>
+          <Route size={15} strokeWidth={1.75} aria-hidden />
+          Trace a path to…
+        </button>
       </div>
+
+      {through.length > 0 && (
+        <section className={s.section}>
+          <h3 className={s.sectionTitle}>
+            Flows through it <span className={s.n}>{through.length}</span>
+          </h3>
+          <ul className={s.list}>
+            {through.map((f) => (
+              <li key={f.id}>
+                <button className={s.rel} onClick={() => onPlay(f.id)}>
+                  <span className={s.relName}>
+                    <Play size={11} strokeWidth={2.5} aria-hidden /> {f.name}
+                  </span>
+                  {f.desc && <span className={s.relLabel}>{f.desc}</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {impact > 0 && (
         <section className={s.section}>
@@ -106,13 +135,13 @@ export function Schedule({ graph, id, onGo, onDescend, impactOn, onImpact, onClo
           </ul>
         </section>
       )}
-      <Relations title="Calls" items={calls.map((r) => ({ ref: r.to, label: r.label, async: r.kind === 'async' }))} name={name} onGo={onGo} />
-      <Relations title="Called by" items={calledBy.map((r) => ({ ref: r.from, label: r.label, async: r.kind === 'async' }))} name={name} onGo={onGo} />
+      <Relations title="Calls" items={calls.map((r) => ({ ref: r.to, r }))} name={name} onGo={onGo} />
+      <Relations title="Called by" items={calledBy.map((r) => ({ ref: r.from, r }))} name={name} onGo={onGo} />
     </aside>
   );
 }
 
-function Relations(p: { title: string; items: { ref: string; label?: string; async: boolean }[]; name: (id: string) => string; onGo: (id: string) => void }) {
+function Relations(p: { title: string; items: { ref: string; r: Edge }[]; name: (id: string) => string; onGo: (id: string) => void }) {
   return (
     <section className={s.section}>
       <h3 className={s.sectionTitle}>
@@ -127,10 +156,15 @@ function Relations(p: { title: string; items: { ref: string; label?: string; asy
               <button className={s.rel} onClick={() => p.onGo(it.ref)}>
                 <span className={s.relName}>{p.name(it.ref)}</span>
                 <span className={s.relLabel}>
-                  {it.label ?? '—'}
-                  {it.async && <span className={s.async}>async</span>}
+                  {it.r.label ?? '—'}
+                  {it.r.kind === 'async' && <span className={s.async}>async</span>}
                 </span>
               </button>
+              {it.r.payload && (
+                <div className={s.relPayload}>
+                  <Payload payload={it.r.payload} open={false} />
+                </div>
+              )}
             </li>
           ))}
         </ul>

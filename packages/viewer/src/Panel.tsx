@@ -2,11 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Minus, Plus, Scan } from 'lucide-react';
 import { Background, BackgroundVariant, ReactFlow, type FitViewOptions, type ReactFlowInstance } from '@xyflow/react';
 import '@xyflow/react/dist/base.css';
-import { dependents, project, type Graph, type View } from '@arkiviz/core';
+import { dependents, project, type FlowStep, type Graph, type View } from '@arkiviz/core';
 import { childCount, subline } from './model.ts';
 import { edgeKey, labelOf, layout, PLATE_H, plateWidth, TILE, type Placed } from './layout.ts';
 import { Plate, type Lamp, type PlateNode } from './Plate.tsx';
-import { Track, type TrackEdge } from './Track.tsx';
+import { Track, type StepMark, type TrackEdge } from './Track.tsx';
 import { KIND, kindOf } from './kinds.tsx';
 import { Legend, type LineKind } from './Legend.tsx';
 import s from './Panel.module.css';
@@ -21,14 +21,21 @@ interface Props {
   view: View;
   selected: string | null;
   mode: Mode;
+  /** A flow or path being played: steps up to `at` are lit, `at` brightest. */
+  play: { steps: FlowStep[]; at: number } | null;
+  /** The line whose details are open (its edge key). */
+  line: string | null;
+  /** The schedule or the player takes the right edge (or the bottom on phones). */
+  side: boolean;
   matches: (id: string) => boolean;
   onSelect: (id: string | null) => void;
+  onLine: (key: string) => void;
   onDescend: (id: string) => void;
 }
 
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-export function Panel({ graph, view, selected, mode, matches, onSelect, onDescend }: Props) {
+export function Panel({ graph, view, selected, mode, play, line, side, matches, onSelect, onLine, onDescend }: Props) {
   const [placed, setPlaced] = useState<{ key: string; at: Placed } | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const [ready, setReady] = useState(0); // bumps once the camera has settled on a level
@@ -58,7 +65,7 @@ export function Panel({ graph, view, selected, mode, matches, onSelect, onDescen
   useEffect(() => {
     let live = true;
     // The screen the panel will have: minus the desk, minus the schedule on wide screens.
-    const screen = { w: innerWidth - (selected && innerWidth >= 900 ? 384 : 0), h: innerHeight - 56 };
+    const screen = { w: innerWidth - (side && innerWidth >= 900 ? 384 : 0), h: innerHeight - 56 };
     layout(view, (id) => plates.get(id)!, screen).then((at) => live && setPlaced({ key: viewKey, at }));
     return () => {
       live = false;
@@ -66,10 +73,58 @@ export function Panel({ graph, view, selected, mode, matches, onSelect, onDescen
     // Laid out once per level, not on every selection.
   }, [view, plates, viewKey]);
 
-  // Which lamps are lit: focus lights the selection's routes, impact lights everything that depends on it.
+  // Which lamps are lit: a played flow lights its steps; focus lights the selection's routes; impact lights what depends on it.
   const lit = useMemo(() => {
-    const nodes = new Map<string, { lamp: Lamp; distance: number }>();
-    const edges = new Map<string, { lamp: 'route' | 'occupied'; distance: number }>();
+    const nodes = new Map<string, { lamp: Lamp; distance: number; step?: true; steps?: StepMark[] }>();
+    const edges = new Map<string, {
+      lamp: 'route' | 'occupied' | 'trail' | 'next' | 'selected';
+      distance: number;
+      reverse?: true;
+      steps?: StepMark[];
+      /** Which ways the played steps travel this line: arrowheads go where they arrive. */
+      ways?: { fwd: boolean; back: boolean };
+    }>();
+    if (play) {
+      // The whole flow is drawn, numbered like the player's list: done, now, next.
+      const has = new Set(view.nodes.map((n) => n.id));
+      const rank = { next: 0, done: 1, now: 2 } as const;
+      play.steps.forEach((st, i) => {
+        const state = i < play.at ? 'done' : i === play.at ? 'now' : 'next';
+        const mark: StepMark = { n: i + 1, state, label: st.label };
+        const [a, b] = [project(graph, view.focus, st.from), project(graph, view.focus, st.to)];
+        if (!has.has(a) || !has.has(b)) return;
+        for (const id of [a, b]) {
+          const cur = nodes.get(id) ?? { lamp: 'off' as Lamp, distance: 0 };
+          if (state === 'now') Object.assign(cur, { lamp: 'route', step: true });
+          else if (state === 'done' && cur.lamp === 'off') cur.lamp = 'trail';
+          nodes.set(id, cur);
+        }
+        if (a === b) {
+          // Happens inside one plate on this level: the plate carries the step's number.
+          (nodes.get(a)!.steps ??= []).push(mark);
+          return;
+        }
+        const fwd = view.edges.some((e) => e.from === a && e.to === b);
+        const key = fwd ? edgeKey(a, b) : edgeKey(b, a);
+        const cur = edges.get(key);
+        const lamp = state === 'now' ? 'route' : state === 'done' ? 'trail' : 'next';
+        const best = !cur || rank[state] > rank[cur.lamp === 'route' ? 'now' : cur.lamp === 'trail' ? 'done' : 'next'];
+        edges.set(key, {
+          lamp: best ? lamp : cur!.lamp,
+          distance: 0,
+          steps: [...(cur?.steps ?? []), mark],
+          ways: { fwd: !!cur?.ways?.fwd || fwd, back: !!cur?.ways?.back || !fwd },
+          ...((best ? state === 'now' && !fwd : cur?.reverse) ? { reverse: true as const } : {}),
+        });
+      });
+      return { nodes, edges, active: true };
+    }
+    const open = line ? view.edges.find((e) => edgeKey(e.from, e.to) === line) : undefined;
+    if (open) {
+      edges.set(line!, { lamp: 'selected', distance: 0 });
+      for (const id of [open.from, open.to]) nodes.set(id, { lamp: 'route', distance: 0, step: true });
+      return { nodes, edges, active: true };
+    }
     const here = selected && view.nodes.some((n) => n.id === selected) ? selected : null;
     if (here) nodes.set(here, { lamp: 'selected', distance: 0 });
     // Hover previews a plate's routes; otherwise the selection's routes stay lit.
@@ -104,14 +159,16 @@ export function Panel({ graph, view, selected, mode, matches, onSelect, onDescen
       }
     }
     return { nodes, edges, active: !!here };
-  }, [graph, view, selected, mode, hover]);
+  }, [graph, view, selected, mode, hover, play, line]);
 
   // Keep what the selection touches in sight: pan (never zoom) so it clears the schedule.
   useEffect(() => {
     const r = rf.current;
-    if (!r || !selected || !placed || placed.key !== viewKey) return;
+    const anchor = play || line ? [...lit.nodes].find(([, l]) => l.step)?.[0] : selected;
+    if (!r || !anchor || !placed || placed.key !== viewKey) return;
     const frame = requestAnimationFrame(() => {
-      const ids = [selected, ...[...lit.nodes.keys()].filter((id) => id !== selected)];
+      // While playing, frame the current step; otherwise the selection and what it touches.
+      const ids = play || line ? [...lit.nodes].filter(([, l]) => l.step).map(([id]) => id) : [anchor, ...[...lit.nodes.keys()].filter((id) => id !== anchor)];
       const boxes = ids.map((id) => placed.at.nodes.get(id)).filter((b) => !!b);
       if (!boxes.length) return;
       const pane = document.querySelector('.react-flow')!.getBoundingClientRect();
@@ -141,7 +198,7 @@ export function Panel({ graph, view, selected, mode, matches, onSelect, onDescen
     });
     return () => cancelAnimationFrame(frame);
     // Frame on selection and mode changes only; hover must not move the camera.
-  }, [selected, mode, placed, viewKey, ready]);
+  }, [selected, mode, placed, viewKey, ready, play?.at, play?.steps, line]);
 
   if (!placed || placed.key !== viewKey) return <div className={s.panel} aria-busy="true" />;
   const phone = innerWidth < 760;
@@ -195,9 +252,11 @@ export function Panel({ graph, view, selected, mode, matches, onSelect, onDescen
       position: { x: at.x, y: at.y },
       width: p.w,
       height: p.h,
+      // Known size: without it React Flow re-measures on every update and drops the lines for a frame.
+      measured: { width: p.w, height: p.h },
       draggable: false,
       ariaLabel: `${p.name}, ${p.sub}${p.inside ? `, ${p.inside} inside, press Enter to open` : ''}`,
-      data: { ...p, dir: placed.at.dir, order, open: () => open(id), lamp: l?.lamp ?? 'off', distance: l?.distance, dim: (lit.active && !l) || !matches(id) },
+      data: { ...p, dir: placed.at.dir, order, open: () => open(id), lamp: l?.lamp ?? 'off', distance: l?.distance, step: !!l?.step, steps: l?.steps, dim: (lit.active && !l) || !matches(id) },
     };
   });
 
@@ -220,6 +279,11 @@ export function Panel({ graph, view, selected, mode, matches, onSelect, onDescen
           text: labelOf(e.labels, e.count),
           async: e.async,
           lamp: l?.lamp ?? 'off',
+          reverse: !!l?.reverse,
+          steps: l?.steps,
+          ways: l?.ways,
+          payload: e.relations.some((i) => graph.relations[i]?.payload),
+          open: () => onLine(key),
           distance: l?.distance ?? 0,
           dim: (lit.active && !l) || !matches(e.from) || !matches(e.to),
         },
@@ -228,7 +292,7 @@ export function Panel({ graph, view, selected, mode, matches, onSelect, onDescen
   });
 
   return (
-    <div className={s.panel} data-schedule={selected ? '' : undefined}>
+    <div className={s.panel} data-schedule={side ? '' : undefined}>
       <ReactFlow
         key={viewKey}
         nodes={nodes}
@@ -245,6 +309,7 @@ export function Panel({ graph, view, selected, mode, matches, onSelect, onDescen
         onNodeDoubleClick={(_, n) => open(n.id)}
         onNodeMouseEnter={(_, n) => setHover(n.id)}
         onNodeMouseLeave={() => setHover(null)}
+        onEdgeClick={(_, e) => onLine(e.id)}
         onPaneClick={() => onSelect(null)}
       >
         <Background variant={BackgroundVariant.Lines} gap={TILE} color="var(--seam)" />
@@ -256,7 +321,9 @@ export function Panel({ graph, view, selected, mode, matches, onSelect, onDescen
             new Set<LineKind>([
               ...(view.edges.some((e) => !e.async) ? ['call' as const] : []),
               ...(view.edges.some((e) => e.async) ? ['async' as const] : []),
-              ...[...lit.edges.values()].map((l) => (l.lamp === 'occupied' ? ('impact' as const) : ('route' as const))),
+              ...[...lit.edges.values()].map((l): LineKind =>
+                l.lamp === 'selected' ? 'line' : play ? (l.lamp === 'trail' ? 'trail' : l.lamp === 'next' ? 'next' : 'step') : l.lamp === 'occupied' ? 'impact' : 'route',
+              ),
             ])
           }
         />

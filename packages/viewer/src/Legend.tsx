@@ -1,13 +1,17 @@
 import { KIND } from './kinds.tsx';
 import s from './Legend.module.css';
 
-export type LineKind = 'call' | 'async' | 'route' | 'impact';
+export type LineKind = 'call' | 'async' | 'route' | 'impact' | 'step' | 'trail' | 'next' | 'line';
 
 const LINES: Record<LineKind, string> = {
   call: 'Call',
   async: 'Event (async)',
   route: 'Selected route',
   impact: 'Depends on selection',
+  step: 'Current step',
+  trail: 'Steps done',
+  next: 'Steps to come',
+  line: 'Open line',
 };
 
 /** The key: the kinds and line types on this level, drawn the way the panel draws them. */

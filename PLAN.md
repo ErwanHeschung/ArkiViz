@@ -123,18 +123,18 @@ relations:
 5. [x] **impeccable finish review** and fixes.
 
 ### M2 — Flows
-- Flow schema with `branch:` blocks, validation, projection.
-- Flow player (impeccable): list, step ←/→, branch picker, active edge highlight at any zoom, step notes.
-- Path finder A→B, "flows through X".
-- `arkiviz query element|flow|dependents|path [--json]`, the future MCP surface.
-- **Payloads**: `payload` on relations (schema + ref resolution for OpenAPI / AsyncAPI / JSON Schema, inline fallback), embedded at build.
-  - Viewer (impeccable): lines that carry a payload show a `{ }` mark on their label. Clicking a line opens it in the details panel: from → to, then a collapsible field tree (name, type, required, enum, nested objects and arrays) and a link to the contract file. A lifted line lists each relation it merges.
-  - The flow player shows the payload of the current step.
+- [x] Flow schema with `branch:` blocks; every step must have a relation behind it (either direction, any detail); steps project onto every level.
+- [x] Flow player (impeccable): list from the desk and from "Flows through it", step ←/→, branch picker, current step lit at any level (trail for steps done, traffic runs the way the step travels), step notes, "show where it happens" / "open it" when a step is off-level or inside one plate. State in the URL.
+- [x] Path finder A→B ("Trace a path to…"), plays like a flow; events travel from the queue to its consumers.
+- [x] `arkiviz query element|flow|dependents|path [--json] [--pick k=v] -i <dir>`, the future MCP surface.
+- [x] **Payloads**: `payload` on relations (request / response / message; contract refs incl. another repo's `payments:contracts/…`, nested and circular `$ref`; inline fallback), resolved and embedded at build.
+  - [x] Viewer (impeccable): lines that carry a payload show a `{ }` mark on their label. Clicking a line opens it in the details panel: from → to, then a collapsible field tree (name, type, required, enum, nested objects and arrays) and a link to the contract file. A lifted line lists each relation it merges.
+  - [x] The flow player shows the payload of the current step (a reply leads with the response).
   - Agent loop: refs need no LLM to stay current; the gate only re-checks that they still resolve. Protobuf / Avro later, on demand.
 
 ### M3 — Multi-repo workspace
 - `arkiviz.yaml`: `repos: { name: { git, branch } | { path } }`, local overrides `--local payments=../payments`.
-- Merge slices, resolve prefixes, workspace-described repos (`repos/<name>.yaml`), workspace actors/externals and `flows/`.
+- Merge slices, resolve prefixes, workspace-described repos (`repos/<name>.yaml`). Done early (M2): `arkiviz.yaml` with `repos: { name: { path } }`, workspace actors/externals/relations and `flows/`.
 - Viewer: landscape view, group/filter by repo and owner.
 
 ### M4 — Branches and deploy

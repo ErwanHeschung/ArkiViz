@@ -16,7 +16,7 @@ function score(q: string, text: string): number {
   return 1000 - gaps * 4 - text.indexOf(q[0]!);
 }
 
-export function Find({ graph, open, onClose, onGo }: { graph: Graph; open: boolean; onClose: () => void; onGo: (id: string) => void }) {
+export function Find({ graph, open, placeholder, onClose, onGo }: { graph: Graph; open: boolean; placeholder?: string; onClose: () => void; onGo: (id: string) => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
@@ -48,12 +48,12 @@ export function Find({ graph, open, onClose, onGo }: { graph: Graph; open: boole
   };
 
   return (
-    <dialog ref={dialog} className={s.find} onClose={onClose} onClick={(e) => e.target === dialog.current && onClose()} aria-label="Find a plate">
+    <dialog ref={dialog} className={s.find} onClose={onClose} onClick={(e) => e.target === dialog.current && onClose()} aria-label={placeholder ?? 'Find a plate'}>
       <input
         className={s.input}
         autoFocus
         value={q}
-        placeholder="Find a system, container or component"
+        placeholder={placeholder ?? 'Find a system, container or component'}
         onChange={(e) => {
           setQ(e.target.value);
           setActive(0);
