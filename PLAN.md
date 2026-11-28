@@ -14,7 +14,7 @@ AI agents now write most low-level code, and humans lose the big picture. ArkiVi
 | Source of truth | git. Each code repo keeps its slice on an **orphan `arkiviz` branch**, never in `main` diffs. Locally that branch is a git worktree at `.arkiviz/` (gitignored on main). A **workspace repo** holds the manifest, cross-repo flows, actors/externals, and descriptions of repos we can't write to. |
 | Updates | PR → one upserted "architecture impact" comment, only when structural → after merge a bot commits the patch to the `arkiviz` branch → site rebuilds. Nightly drift sweep as safety net. Humans edit meaning and "why" anytime. |
 | Language | **TypeScript** everywhere. The zoom and flow logic must run in the browser too, so one `core` package serves CLI and viewer. Runtime cost is dominated by git, network and LLM calls, not parsing. Revisit Go/Rust only for single-binary distribution or whole-repo code analysis. |
-| Runtime | Node 24 with native type stripping (no build step in dev, `erasableSyntaxOnly`), npm workspaces, `node:test`, `node:util parseArgs`, `fs.watch`. |
+| Runtime | Node 26 LTS (`.nvmrc`) with native type stripping (no build step in dev, `erasableSyntaxOnly`), npm workspaces, `node:test`, `node:util parseArgs`, `fs.watch`. |
 | Model files | YAML (`yaml`) validated by **zod**, the single source of truth for types, also exported as JSON Schema for editor autocomplete. |
 | Git | the `git` CLI, no library. |
 | CI and hosting | GitHub Actions + GitHub Pages. |
@@ -42,9 +42,9 @@ Clean, modern, pro. **Every viewer step goes through `impeccable`**: direction �
 ```
 ArkiViz/
   packages/core/      pure TS, runs in Node and browser
-    schema.ts         zod: Element, Relation, Flow, Slice, Workspace, PatchOp
-    normalize.ts      slice YAML → flat graph with full ids `scope:container.component`
-    validate.ts       dangling refs, duplicate ids, flow steps must follow relations
+    schema.ts         zod: Slice, Relation (later Flow, Workspace, PatchOp)
+    graph.ts          slices → one graph with full ids `scope:container.component`;
+                      duplicate ids, dangling refs, foreign sources, self loops, stubs for unloaded repos
     lift.ts           view(focus) → visible nodes + aggregated edges
     flow.ts           flatten branches, project steps onto a view
     query.ts          dependents, path A→B, flows through X
@@ -95,8 +95,8 @@ relations:
 - [ ] Optional: `arkiviz.dev` domain, `arkiviz` npm placeholder.
 
 ### M1 — One repo + viewer
-1. core: `schema`, `normalize`, `validate`, `lift`, `query` (dependents/impact), with tests.
-2. cli: `arkiviz check <dir>`, `arkiviz build <dir> -o out/`, `arkiviz dev <dir>` (live reload).
+1. [x] core: `schema`, `graph`, `lift`, `query` (dependents/impact), with tests.
+2. [x] cli: `arkiviz check <dir...>`, `arkiviz build <dir...> -o out/` (model.json). [ ] `arkiviz dev <dir...>` (live reload, lands with the viewer).
 3. **impeccable direction**: canvas, nodes by kind, edges, breadcrumb, details panel, search/filters, light/dark → approved comp + `DESIGN.md` + tokens.
 4. viewer: drill-down + breadcrumb, details panel (desc, owner, tech, repo link, related flows), ⌘K search, tag/owner filters, focus mode, impact view, SVG/PNG export.
 5. **impeccable finish review** against the comp.
