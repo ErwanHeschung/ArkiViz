@@ -133,9 +133,9 @@ relations:
   - Agent loop: refs need no LLM to stay current; the gate only re-checks that they still resolve. Protobuf / Avro later, on demand.
 
 ### M3 — Multi-repo workspace
-- `arkiviz.yaml`: `repos: { name: { git, branch } | { path } }`, local overrides `--local payments=../payments`.
-- Merge slices, resolve prefixes, workspace-described repos (`repos/<name>.yaml`). Done early (M2): `arkiviz.yaml` with `repos: { name: { path } }`, workspace actors/externals/relations and `flows/`.
-- Viewer: landscape view, group/filter by repo and owner.
+- [x] `arkiviz.yaml`: `repos: { name: { path } | { git, branch? } | {} }`. Git remotes: shallow fetch of the `arkiviz` branch (or `branch`) into `.arkiviz/repos/<name>`, once per run; an unreachable remote reuses the last copy, or becomes a warning and a stub. `--local payments=../payments` on every command (and `dev`).
+- [x] Merge slices, resolve prefixes, workspace-described repos (`repos/<name>.yaml`, for repos we can't write to), workspace actors/externals/relations and `flows/`. A repo whose `system:` differs from its workspace name is a warning.
+- [x] Viewer: the landscape already shows one plate per repo; Repos filter beside Tags and Owners. Grouping the landscape by owner (team lanes) is left for when a real landscape gets crowded.
 
 ### M4 — Branches and deploy
 - `arkiviz init`: orphan `arkiviz` branch + `.arkiviz/` worktree + `.gitignore` entry.

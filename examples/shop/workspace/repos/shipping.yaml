@@ -1,0 +1,12 @@
+# Shipping belongs to a partner team; we can't add a model to their repo, so the workspace describes it.
+system: shipping
+name: Shipping
+desc: Packs and sends paid orders, run by a partner team
+owner: partner-logistics
+tags: [external-team]
+containers:
+  dispatcher: { kind: worker, tech: Java, desc: Turns a settled payment into a shipment }
+  carriers: { kind: gateway, tech: Kong, desc: One API in front of every carrier }
+relations:
+  - { from: dispatcher, to: payments:events, label: consumes payment.settled, kind: async }
+  - { from: dispatcher, to: carriers, label: book pickup }

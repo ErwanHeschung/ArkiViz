@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { ArrowUp } from 'lucide-react';
 import { toPng, toSvg } from 'html-to-image';
-import { children, project, view as viewOf } from '@arkiviz/core';
+import { children, project, view as viewOf, WORKSPACE } from '@arkiviz/core';
 import { fetchModel, ownerOf, tagsOf, type Model } from './model.ts';
 import { Panel, type Mode } from './Panel.tsx';
 import { Desk } from './Desk.tsx';
@@ -82,7 +82,7 @@ export function App() {
     const t = setTimeout(() => setNotice(null), 6000);
     return () => clearTimeout(t);
   }, [notice]);
-  const [filter, setFilter] = useState({ tags: new Set<string>(), owners: new Set<string>() });
+  const [filter, setFilter] = useState({ tags: new Set<string>(), owners: new Set<string>(), repos: new Set<string>() });
   const [theme, setTheme] = useState<Theme>(initialTheme);
 
   useEffect(() => {
@@ -198,9 +198,11 @@ export function App() {
   });
 
   const lists = useMemo(() => {
-    if (!graph) return { tags: [], owners: [] };
+    if (!graph) return { tags: [], owners: [], repos: [] };
     const ids = [...graph.elements.keys()];
     return {
+      // Each repo is a scope; the workspace's own actors and externals are not a repo.
+      repos: [...new Set([...graph.elements.values()].map((e) => e.scope))].filter((r) => r !== WORKSPACE).sort(),
       tags: [...new Set(ids.flatMap((id) => tagsOf(graph, id)))].sort(),
       owners: [...new Set(ids.map((id) => ownerOf(graph, id)).filter((o): o is string => !!o))].sort(),
     };
@@ -210,6 +212,7 @@ export function App() {
     (id: string) => {
       if (!graph) return true;
       if (filter.tags.size && !tagsOf(graph, id).some((t) => filter.tags.has(t))) return false;
+      if (filter.repos.size && !filter.repos.has(graph.elements.get(id)?.scope ?? '')) return false;
       const owner = ownerOf(graph, id);
       return !filter.owners.size || (!!owner && filter.owners.has(owner));
     },
@@ -295,7 +298,7 @@ export function App() {
       {hidden === view.nodes.length && view.nodes.length > 0 && (
         <div className={s.empty}>
           <p className={s.emptyTitle}>No plate on this level matches the filters</p>
-          <button className={s.emptyAction} onClick={() => setFilter({ tags: new Set(), owners: new Set() })}>
+          <button className={s.emptyAction} onClick={() => setFilter({ tags: new Set(), owners: new Set(), repos: new Set() })}>
             Clear filters
           </button>
         </div>
@@ -341,6 +344,7 @@ export function App() {
         onStop={() => go(NOT_PLAYING)}
         tags={lists.tags}
         owners={lists.owners}
+        repos={lists.repos}
         filter={filter}
         theme={theme}
         onExitImpact={() => go({ mode: 'explore' })}
@@ -352,7 +356,7 @@ export function App() {
             return { ...f, [kind]: next };
           })
         }
-        onClearFilters={() => setFilter({ tags: new Set(), owners: new Set() })}
+        onClearFilters={() => setFilter({ tags: new Set(), owners: new Set(), repos: new Set() })}
         onExport={exportView}
         onTheme={() =>
           setTheme((t) => {

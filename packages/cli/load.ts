@@ -1,40 +1,62 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { parse } from 'yaml';
 import { z } from 'zod';
 import {
   buildGraph, checkFlow, Flow, resolveSide, Slice, toModelFile, Workspace, WORKSPACE,
-  type FlowModel, type Graph, type Issue, type ModelFile, type Relation,
+  type FlowModel, type Graph, type Issue, type ModelFile, type Relation, type Repo,
 } from '@arkiviz/core';
 
-/** A dir is a repo (model.yaml) or a workspace (arkiviz.yaml, whose repos are loaded too). */
-export async function load(dirs: string[]): Promise<{ graph: Graph; flows: FlowModel[]; issues: Issue[]; dirs: string[] }> {
+export interface LoadOptions {
+  /** Use a local checkout for these repos instead of what the workspace says: `{ payments: '../payments' }`. */
+  local?: Record<string, string>;
+}
+
+/**
+ * A dir is a repo (model.yaml) or a workspace (arkiviz.yaml). A workspace brings its repos:
+ * local paths, git remotes (fetched into .arkiviz/repos/), or slices it describes in repos/<name>.yaml.
+ */
+export async function load(dirs: string[], opts: LoadOptions = {}): Promise<{ graph: Graph; flows: FlowModel[]; issues: Issue[]; dirs: string[] }> {
   const slices: Slice[] = [];
   const issues: Issue[] = [];
   const flowFiles: { file: string; scope: string }[] = [];
-  let workspace: Workspace | undefined;
   const pending: { relations: Relation[] | undefined; dir: string; file: string }[] = [];
   const dirOf = new Map<string, string>(); // scope -> dir, for cross-repo contract refs
-  const queue = dirs.map((d) => resolve(d));
+  let workspace: Workspace | undefined;
+  // Each source: a model file, the dir its refs resolve against, and the repo name the workspace expects there.
+  const queue: { file: string; dir: string; expect?: string }[] = dirs.map((d) => {
+    const dir = resolve(d);
+    return { dir, file: join(dir, existsSync(join(dir, 'arkiviz.yaml')) ? 'arkiviz.yaml' : 'model.yaml') };
+  });
   const seen = new Set<string>();
 
-  for (let dir; (dir = queue.shift()); ) {
-    if (seen.has(dir)) continue;
-    seen.add(dir);
-    const isWorkspace = existsSync(join(dir, 'arkiviz.yaml'));
-    const file = join(dir, isWorkspace ? 'arkiviz.yaml' : 'model.yaml');
-    const doc = await read<Slice | Workspace>(file, (isWorkspace ? Workspace : Slice) as z.ZodType<Slice | Workspace>, issues);
+  for (let src; (src = queue.shift()); ) {
+    if (seen.has(src.file)) continue;
+    seen.add(src.file);
+    const isWorkspace = basename(src.file) === 'arkiviz.yaml';
+    const doc = await read<Slice | Workspace>(src.file, (isWorkspace ? Workspace : Slice) as z.ZodType<Slice | Workspace>, issues);
     if (!doc) continue;
     const scope = isWorkspace ? WORKSPACE : (doc as Slice).system;
-    dirOf.set(scope, dir);
-    pending.push({ relations: doc.relations, dir, file });
+    if (src.expect && scope !== src.expect) {
+      issues.push({ severity: 'warning', scope: src.file, message: `the workspace calls this repo ${src.expect}, but its model says system: ${scope}` });
+    }
+    dirOf.set(scope, src.dir);
+    pending.push({ relations: doc.relations, dir: src.dir, file: src.file });
     if (isWorkspace) {
       workspace = doc as Workspace;
-      for (const r of Object.values(workspace.repos ?? {})) queue.push(resolve(dir, r.path));
+      for (const [name, repo] of Object.entries(workspace.repos ?? {})) {
+        const at = where(src.dir, name, repo, opts.local?.[name], issues);
+        if (at) queue.push({ ...at, expect: name });
+      }
     } else slices.push(doc as Slice);
-    for (const f of await yamlFiles(join(dir, 'flows'))) flowFiles.push({ file: f, scope });
+    // A repo the workspace describes (repos/<name>.yaml) has no flows/ of its own.
+    const described = !isWorkspace && basename(src.file) !== 'model.yaml';
+    if (!described) for (const f of await yamlFiles(join(src.dir, 'flows'))) flowFiles.push({ file: f, scope });
+  }
+  for (const name of Object.keys(opts.local ?? {})) {
+    if (!workspace?.repos?.[name]) issues.push({ severity: 'warning', scope: 'local', message: `--local ${name}: the workspace has no repo called ${name}` });
   }
 
   for (const p of pending) resolvePayloads(p.relations, p.dir, p.file, dirOf, issues);
@@ -48,7 +70,63 @@ export async function load(dirs: string[]): Promise<{ graph: Graph; flows: FlowM
     flows.push(checked.flow);
     issues.push(...checked.issues);
   }
-  return { graph: built.graph, flows, issues, dirs: [...seen] };
+  return { graph: built.graph, flows, issues, dirs: [...seen].map((f) => dirname(f)) };
+}
+
+/** Where a workspace repo's model lives. Null (with an issue) when it can't be had; its refs then show as stubs. */
+function where(wsDir: string, name: string, repo: Repo, local: string | undefined, issues: Issue[]): { file: string; dir: string } | null {
+  const scope = join(wsDir, 'arkiviz.yaml');
+  const atDir = (dir: string) => ({ dir, file: join(dir, 'model.yaml') });
+  if (local) return atDir(resolve(local));
+  if (repo.path) return atDir(resolve(wsDir, repo.path));
+  if (repo.git) {
+    try {
+      return atDir(fetchRepo(wsDir, name, repo.git, repo.branch ?? 'arkiviz'));
+    } catch (e) {
+      const branch = repo.branch ?? 'arkiviz';
+      const why = gitError(e);
+      const hint = /not found in upstream|Remote branch .* not found/i.test(why)
+        ? `it has no ${branch} branch; run arkiviz init there, or set branch: to where its model.yaml lives`
+        : why;
+      issues.push({ severity: 'warning', scope, message: `${name}: could not fetch ${repo.git}: ${hint}` });
+      return null;
+    }
+  }
+  const described = join(wsDir, 'repos', `${name}.yaml`);
+  if (existsSync(described)) return { dir: wsDir, file: described };
+  issues.push({ severity: 'error', scope, message: `${name}: give a path, a git remote, or describe it in repos/${name}.yaml` });
+  return null;
+}
+
+// ponytail: fetched once per process; `arkiviz dev` sees new commits on its next start.
+const fetched = new Map<string, string>();
+
+/** Shallow-fetch one branch of a remote into the workspace's .arkiviz/repos/<name>. Reuses the copy if the remote is unreachable. */
+function fetchRepo(wsDir: string, name: string, url: string, branch: string): string {
+  const dir = join(wsDir, '.arkiviz', 'repos', name);
+  const key = `${dir}\n${url}\n${branch}`;
+  if (fetched.has(key)) return fetched.get(key)!;
+  const git = (...args: string[]) => execFileSync('git', args, { stdio: ['ignore', 'ignore', 'pipe'], encoding: 'utf8' });
+  if (!existsSync(join(dir, '.git'))) {
+    mkdirSync(dirname(dir), { recursive: true });
+    git('clone', '--quiet', '--depth', '1', '--single-branch', '--branch', branch, '--', url, dir);
+  } else {
+    try {
+      git('-C', dir, 'remote', 'set-url', 'origin', url);
+      git('-C', dir, 'fetch', '--quiet', '--depth', '1', 'origin', branch);
+      git('-C', dir, 'reset', '--quiet', '--hard', 'FETCH_HEAD');
+    } catch (e) {
+      console.error(`⚠ ${name}: fetch failed, using the copy from the last fetch (${gitError(e)})`);
+    }
+  }
+  fetched.set(key, dir);
+  return dir;
+}
+
+/** Git's own words (its stderr), not Node's "Command failed: git …". */
+function gitError(e: unknown): string {
+  const err = e as Error & { stderr?: string };
+  return (err.stderr?.trim() || err.message).split('\n').filter(Boolean).pop()!.replace(/^fatal: /, '');
 }
 
 async function read<T>(file: string, schema: z.ZodType<T>, issues: Issue[]): Promise<T | undefined> {
@@ -95,12 +173,12 @@ function resolvePayloads(relations: Relation[] | undefined, dir: string, file: s
 }
 
 /** Load and package as model.json content for the viewer. */
-export async function loadModelFile(dirs: string[]): Promise<ModelFile> {
-  const { graph, flows, issues, dirs: all } = await load(dirs);
+export async function loadModelFile(dirs: string[], opts: LoadOptions = {}): Promise<ModelFile> {
+  const { graph, flows, issues, dirs: all } = await load(dirs, opts);
   return toModelFile(graph, flows, issues, {
     builtAt: new Date().toISOString(),
     commit: commitOf(dirs[0]!),
-    sources: all.map((d) => basename(d)),
+    sources: [...new Set(all.map((d) => basename(d)))],
   });
 }
 

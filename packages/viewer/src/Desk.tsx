@@ -12,18 +12,19 @@ interface Props {
   onStop: () => void;
   tags: string[];
   owners: string[];
-  filter: { tags: Set<string>; owners: Set<string> };
+  repos: string[];
+  filter: { tags: Set<string>; owners: Set<string>; repos: Set<string> };
   theme: 'light' | 'dark';
   onExitImpact: () => void;
   onFind: () => void;
-  onFilter: (kind: 'tags' | 'owners', value: string) => void;
+  onFilter: (kind: 'tags' | 'owners' | 'repos', value: string) => void;
   onClearFilters: () => void;
   onExport: (as: 'svg' | 'png') => void;
   onTheme: () => void;
 }
 
 export function Desk(p: Props) {
-  const filtered = p.filter.tags.size + p.filter.owners.size;
+  const filtered = p.filter.tags.size + p.filter.owners.size + p.filter.repos.size;
   const warnings = p.file.issues.filter((i) => i.severity === 'warning');
   return (
     <footer className={s.desk}>
@@ -62,6 +63,7 @@ export function Desk(p: Props) {
         <span className={s.filters}>
           <FilterSwitch name="Tags" values={p.tags} on={p.filter.tags} onToggle={(v) => p.onFilter('tags', v)} />
           <FilterSwitch name="Owners" values={p.owners} on={p.filter.owners} onToggle={(v) => p.onFilter('owners', v)} />
+          {p.repos.length > 1 && <FilterSwitch name="Repos" values={p.repos} on={p.filter.repos} onToggle={(v) => p.onFilter('repos', v)} />}
         </span>
         {filtered > 0 && (
           <button className={s.link} onClick={p.onClearFilters}>

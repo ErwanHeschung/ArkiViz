@@ -59,11 +59,23 @@ export type Relation = z.infer<typeof Relation>;
 export type Slice = z.infer<typeof Slice>;
 export type Payload = z.infer<typeof Payload>;
 
-/** The workspace: what no single repo owns. Repos by path for now (git remotes come with M3). */
+const NoDash = (what: string) => z.string().min(1).refine((v) => !v.startsWith('-'), `${what} can't start with -`);
+
+/**
+ * Where a repo's model comes from: a local `path`, a `git` remote (its `arkiviz` branch unless `branch` says otherwise),
+ * or neither, when the workspace describes it itself in `repos/<name>.yaml` (a repo we can't write to).
+ */
+export const Repo = z
+  .strictObject({ path: z.string().optional(), git: NoDash('git').optional(), branch: NoDash('branch').optional() })
+  .refine((r) => !(r.path && r.git), 'give a path or a git remote, not both')
+  .refine((r) => !r.branch || r.git, 'branch only applies to a git remote');
+export type Repo = z.infer<typeof Repo>;
+
+/** The workspace: the repos, and what no single repo owns. */
 export const Workspace = z.strictObject({
   name: z.string().optional(),
   desc: z.string().optional(),
-  repos: z.record(Name, z.strictObject({ path: z.string() })).optional(),
+  repos: z.record(Name, Repo).optional(),
   actors: z.record(Name, Leaf).optional(),
   externals: z.record(Name, Leaf).optional(),
   relations: z.array(Relation).optional(),

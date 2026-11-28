@@ -3,6 +3,7 @@ repos:
   web: { path: ../web }
   payments: { path: ../payments }
   catalog: { path: ../catalog }
+  shipping: {}
 actors:
   customer: { desc: Person buying on the storefront }
 relations:
