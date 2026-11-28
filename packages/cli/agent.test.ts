@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import type Anthropic from '@anthropic-ai/sdk';
 import { anthropic, openaiCompatible } from './agent/llm.ts';
 import type { Patch } from '@arkiviz/core';
-import { dependencies, deploymentShape, gate, parseDiff } from './agent/gate.ts';
+import { dependencies, deploymentShape, gate, parseDiff, serviceFamilies } from './agent/gate.ts';
 import { propose, redact } from './agent/propose.ts';
 import { readState, render } from './agent/comment.ts';
 import { runApply, runPropose, runSweep } from './agent/run.ts';
@@ -33,7 +33,8 @@ test('gate: dependencies, clients, settings, deploy files, folders; not bumps, m
   yes(diff('src/pay.ts', ["import { Kafka } from 'kafkajs';"]), /starts using kafkajs/);
   no(diff('src/pay.ts', ["import { Kafka } from 'kafkajs';", 'const x = 1;'], ["import { Kafka } from 'kafkajs';", 'const x = 2;']));
   no(diff('src/pay.ts', ["import { helper } from './redisHelpers';"]));
-  yes(diff('src/config.py', ['WALLET_URL = os.environ["WALLET_URL"]']), /new setting WALLET_URL/);
+  const hint = gate(diff('src/config.py', ['WALLET_URL = os.environ["WALLET_URL"]']), dirs);
+  assert.deepEqual([hint.reasons, hint.structural], [['src/config.py: new setting WALLET_URL'], false], 'a setting name is a hint, kept for the draft');
   yes(diff('deploy/k8s/wallet.yaml', ['kind: Deployment']), /deployment file/);
   no(diff('src/pay.test.ts', ["import { Kafka } from 'kafkajs';"]));
   no(diff('README.md', ['Uses https://api.stripe.com']));
@@ -370,8 +371,9 @@ test('gate, from real repos: version bumps, hidden folders, specs, whole manifes
 test('gate: Dockerfile build steps, Maven test scope and the repo’s own packages are not architecture', () => {
   const reasons = (d: string, rules = {}, read?: Parameters<typeof gate>[4]) => gate(d, dirs, rules, undefined, read).reasons;
   assert.deepEqual(reasons(diff('docker/Dockerfile', ['RUN java -Djarmode=tools -jar app.jar extract --layers'], ['RUN java -Djarmode=layertools -jar app.jar extract'])), []);
-  assert.deepEqual(reasons(diff('api/Dockerfile', ['FROM python:3.13-slim'], ['FROM node:24-alpine'])), ['api/Dockerfile: deployment file changed'], 'a new base image is');
-  assert.deepEqual(reasons(diff('api/Dockerfile', ['EXPOSE 9090'])), ['api/Dockerfile: deployment file changed']);
+  assert.deepEqual(reasons(diff('api/Dockerfile', ['FROM eclipse-temurin:21-jre'], ['FROM openjdk:17-jre-alpine'])), [], 'a new base image changes no line');
+  assert.deepEqual(reasons(diff('api/Dockerfile', ['EXPOSE 9090'])), []);
+  assert.deepEqual(reasons(`diff --git a/wallet/Dockerfile b/wallet/Dockerfile\nnew file mode 100644\n@@ -0,0 +1 @@\n+FROM node:24\n`), ['wallet/Dockerfile: deployment file changed'], 'a new one is');
   const pom = (deps: string) => `<project><dependencies>${deps}</dependencies></project>`;
   const dep = (id: string, scope = '') => `<dependency>\n  <artifactId>${id}</artifactId>\n  ${scope && `<scope>${scope}</scope>`}\n</dependency>`;
   assert.deepEqual([...dependencies('pom.xml', pom(dep('spring-boot-starter-web') + dep('thymeleaf-test', 'test') + dep('lombok', 'provided') + dep('spring-boot-starter-webflux-test')))], ['spring-boot-starter-web']);
@@ -478,4 +480,42 @@ test('propose: a map that misses clues gets the one retry with them; if that ans
   const b = fake([partial, { summary: 'broken', ops: [{ op: 'add_relation', from: 'nowhere', to: 'wallet', label: 'x' }] }]);
   const q = await propose(b.client, dir, g, { review });
   assert.equal(q.patch.summary, 'Wallet added.');
+});
+
+test('gate: what generalized from a second batch of repos', () => {
+  const g = (d: string, read?: Parameters<typeof gate>[4]) => gate(d, dirs, {}, undefined, read);
+  // A library that talks to nothing is a hint; a client of another process isn't; a client swapped for its family's is a hint.
+  const pkg = (before: string, after: string) => (_p: string, side: 'before' | 'after') => (side === 'before' ? before : after);
+  const ui = g(diff('package.json', ['"cropperjs": "^2"']), pkg('{"dependencies":{}}', '{"dependencies":{"cropperjs":"^2"}}'));
+  assert.deepEqual([ui.reasons, ui.structural], [['package.json: adds dependency cropperjs'], false]);
+  assert.equal(g(diff('package.json', ['"meilisearch": "^0.4"']), pkg('{"dependencies":{}}', '{"dependencies":{"meilisearch":"^0.4"}}')).structural, true);
+  const swap = g(diff('go.mod', ['github.com/rabbitmq/amqp091-go v1'], ['github.com/streadway/amqp v1']), pkg('require (\n\tgithub.com/streadway/amqp v1.0.0\n)', 'require (\n\tgithub.com/rabbitmq/amqp091-go v1.9.0\n)'));
+  assert.equal(swap.structural, false, 'same family');
+  assert.deepEqual(serviceFamilies('Npgsql.EntityFrameworkCore.PostgreSQL'), ['postgres', 'entityframeworkcore']);
+  assert.deepEqual(['spring-boot-starter-restclient', 'spring-boot-starter-zipkin', 'caffeine'].map(serviceFamilies), [['restclient'], ['zipkin'], []]);
+  // Compose and manifests compared whole: healthchecks, ports, affinity are not; a new depends_on or address is.
+  const compose = (extra: string) => `services:\n  vote:\n    image: \${REPO}/vote:\${TAG}\n    ports: ["8080:80"]\n${extra}  redis:\n    image: redis:alpine\n`;
+  const same = g(diff('docker-compose.yml', ['    healthcheck:'], []), pkg(compose(''), compose('    healthcheck:\n      test: ["CMD", "curl", "-f", "http://localhost"]\n')));
+  assert.equal(same.structural, false);
+  const dep = g(diff('docker-compose.yml', ['    depends_on: [redis]'], []), pkg(compose(''), compose('    depends_on: [redis]\n')));
+  assert.deepEqual(dep.reasons, ['docker-compose.yml: deployment file changed']);
+  const k8s = (env: string) => `kind: Deployment\nmetadata: { name: cart }\nspec:\n  template:\n    spec:\n      affinity: {}\n      containers:\n        - name: cart\n          image: ghcr.io/x/cart:1.2\n          env:\n            - { name: LOG_LEVEL, value: info }\n${env}`;
+  assert.equal(g(diff('k8s/cart.yaml', ['x']), pkg(k8s(''), k8s('            - { name: JAVA_OPTS, value: "-Xmx1g" }\n'))).structural, false);
+  assert.equal(g(diff('k8s/cart.yaml', ['x']), pkg(k8s(''), k8s('            - { name: CATALOGUE_HOST, value: catalogue }\n'))).structural, true);
+  // Narrower paths and imports.
+  assert.deepEqual(g(diff('src/components/charts/Chart.tsx', ['export const Chart = () => null;'])).reasons, []);
+  assert.deepEqual(g(diff('grafana/dashboards/valkey.json', ['        "redis"'])).reasons, [], 'a JSON string is not a Go import');
+  assert.deepEqual(g(diff('.nuke/build.schema.json', ['{"type": "object"}'])).reasons, []);
+  assert.deepEqual(g(diff('svc/src/component-test/java/Mother.java', ['String RESTAURANT_ADDRESS = "x";'])).reasons, []);
+  assert.deepEqual(g(diff('src/main.kt', ['import org.apache.kafka.common.KafkaException'])).reasons, ['src/main.kt: starts using org.apache.kafka']);
+});
+
+test('gate: moved dependencies, tool folders and Helm values', () => {
+  const read = (p: string, side: 'before' | 'after') =>
+    ({ 'a/A.csproj': ['<PackageReference Include="Dapper" />', ''], 'b/B.csproj': ['', '<PackageReference Include="Dapper" />'] })[p]?.[side === 'before' ? 0 : 1];
+  const moved = gate(diff('a/A.csproj', [], ['<PackageReference Include="Dapper" />']) + diff('b/B.csproj', ['<PackageReference Include="Dapper" />']), dirs, {}, undefined, read);
+  assert.equal(moved.structural, false, 'moved between two manifests');
+  assert.deepEqual(gate('', { before: ['src'], after: ['src', '.vscode', 'tests', 'docs'] }).reasons, []);
+  assert.deepEqual(gate(diff('K8s/helm/values.yaml', ['affinity: {}', 'storageClassName: fast']), dirs).reasons, []);
+  assert.deepEqual(gate(diff('K8s/helm/values.yaml', ['  repository: robotshop/rs-cart']), dirs).reasons, ['K8s/helm/values.yaml: deployment file changed']);
 });

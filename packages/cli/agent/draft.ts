@@ -205,7 +205,7 @@ export async function runDraft(dir: string, o: { replace?: boolean; dryRun?: boo
   const text = await readFile(file, 'utf8');
   if (!text.includes(STARTER) && !o.replace) throw new Error(`${file} already has a map: arkiviz draft --replace writes a new one over it`);
   const g = gateGit(r.root, EMPTY_TREE, 'HEAD', { ...r.rules, referenced: [] });
-  if (!g.structural) throw new Error('nothing to map in the committed code: no dependencies, routes, services or deployment files found');
+  if (!g.reasons.length) throw new Error('nothing to map in the committed code: no dependencies, routes, services or deployment files found');
 
   // A blank map of this system: what init asked (system, name, owner) stays, the placeholders go.
   const doc = parseDocument(text);

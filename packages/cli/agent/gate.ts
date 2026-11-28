@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { matchesGlob } from 'node:path';
+import { parseAllDocuments } from 'yaml';
 
 /**
  * The free filter in front of the agent: does this diff change what the architecture map says?
@@ -15,7 +16,9 @@ export interface GateRules {
   own?: Set<string>;
 }
 export interface GateResult {
+  /** Whether the change needs a call: some reason that isn't only a hint. */
   structural: boolean;
+  /** Everything the filter saw, hints included (a setting's name, a new library that talks to nothing): the draft reads them all. */
   reasons: string[];
   /** Files that made it structural: what Claude reads, and what a stored patch depends on. */
   files: string[];
@@ -26,15 +29,16 @@ export interface GateResult {
 /** Never architecture: tests, docs, lock files, generated and vendored code, translations, assets. Git doesn't even output them. */
 const SKIP = [
   '.arkiviz/**', '.github/**', '**/*.md', '**/*.mdx', '**/docs/**', '**/test/**', '**/tests/**', '**/__tests__/**', '**/*.test.*', '**/*_test.*', '**/*.spec.*',
-  '**/spec/**', '**/specs/**', '**/e2e/**', '**/__mocks__/**', '**/fixtures/**', '**/testdata/**', '**/.devcontainer/**', '**/*Tests/**', '**/*.stories.*', '**/*.snap',
+  '**/spec/**', '**/specs/**', '**/e2e/**', '**/__mocks__/**', '**/fixtures/**', '**/testdata/**', '**/.devcontainer/**', '**/*Tests/**', '**/src/*-test/**', '**/src/*Test/**', '**/cypress/**', '**/playwright/**', '**/.chloggen/**', '**/.changeset/**', '**/*.stories.*', '**/*.snap',
   '**/package-lock.json', '**/yarn.lock', '**/pnpm-lock.yaml', '**/go.sum', '**/Cargo.lock', '**/poetry.lock', '**/uv.lock', '**/Gemfile.lock',
   '**/composer.lock', '**/mix.lock', '**/.yarn/**', '**/vendor/**', '**/node_modules/**', '**/dist/**', '**/*.min.*', '**/*.po', '**/locales/**',
   '**/*.{png,jpg,jpeg,gif,webp,ico,svg,glb,gltf,woff,woff2,ttf,otf,eot,mp3,mp4,wav,webm,pdf,zip}',
 ];
 const INFRA = [
-  '**/Dockerfile*', '**/docker-compose*.y*ml', '**/compose*.y*ml', '**/*.tf', '**/k8s/**', '**/kubernetes/**', '**/helm/**', '**/charts/**',
+  '**/Dockerfile*', '**/docker-compose*.y*ml', '**/compose*.y*ml', '**/*.tf', '**/k8s/**/*.{yml,yaml,json}', '**/kubernetes/**/*.{yml,yaml,json}',
+  '**/helm/**/*.y*ml', '**/charts/**/*.y*ml',
   '**/kustomization.y*ml', '**/serverless.y*ml', '**/Procfile', '**/fly.toml', '**/app.yaml', '**/render.yaml',
-  '**/kubernetes-manifests/**', '**/helm-chart*/**', '**/manifests/**/*.y*ml', '**/deploy/**/*.y*ml',
+  '**/kubernetes-manifests/**/*.y*ml', '**/helm-chart*/**/*.y*ml', '**/manifests/**/*.y*ml', '**/deploy/**/*.y*ml',
   '**/*AppHost/**/*.cs', // .NET Aspire: the code that says what runs and what uses what
 ];
 /** API contracts: what routes and events carry. */
@@ -61,9 +65,42 @@ const PART = new RegExp(`^(?:${CLIENTS})(?:[-.]?(?:go|js|py|client|node))?$`, 'i
 function clientsIn(line: string): string[] {
   const quoted = [...line.matchAll(/['"`]([^'"`\s]+)['"`]/g)].map((m) => m[1]!);
   const modules = quoted.length ? quoted : line.replace(/^\s*(from|import|use|using|require|#include)\s+/, '').split(/[\s,;{}()]+/).slice(0, 1);
-  return modules.filter((m) => WHOLE.test(m) || m.split(/[/.]/).some((part) => PART.test(part)));
+  // A client by its own name: org.apache.kafka.common.KafkaException is org.apache.kafka, google.golang.org/grpc/credentials is .../grpc.
+  return modules.flatMap((m) => {
+    if (WHOLE.test(m)) return [m];
+    const parts = m.split(/([/.])/);
+    const at = parts.findIndex((part, i) => i % 2 === 0 && PART.test(part));
+    return at < 0 ? [] : [parts.slice(0, at + 1).join('')];
+  });
+}
+
+/**
+ * A dependency that talks to another process, by the words of its name, as the family it reaches: a database, a queue,
+ * a search engine, a well-known API. Other libraries (UI, utilities, frameworks) change no line on the map.
+ */
+const FAMILY: Record<string, string> = {
+  postgresql: 'postgres', pg: 'postgres', psycopg: 'postgres', asyncpg: 'postgres', npgsql: 'postgres', pgx: 'postgres', mariadb: 'mysql',
+  mongo: 'mongodb', mongoose: 'mongodb', ioredis: 'redis', valkey: 'redis', lettuce: 'redis', jedis: 'redis', rabbitmq: 'amqp', rabbit: 'amqp',
+  amqplib: 'amqp', pika: 'amqp', kafkajs: 'kafka', sarama: 'kafka', rdkafka: 'kafka', algoliasearch: 'algolia', boto: 'aws', boto3: 'aws',
+  'aws-sdk': 'aws', sendgrid: 'sendgrid', nodemailer: 'smtp', mail: 'smtp',
+};
+const SERVICE_WORDS = new Set([
+  ...Object.values(FAMILY), 'grpc', 'nats', 'memcached', 'mysql', 'mssql', 'sqlserver', 'oracle', 'cassandra', 'neo4j', 'clickhouse', 'influxdb', 'dynamodb',
+  'elasticsearch', 'opensearch', 'solr', 'meilisearch', 'typesense', 's3', 'sqs', 'sns', 'kinesis', 'pubsub', 'eventbridge', 'minio', 'celery', 'bullmq',
+  'bull', 'sidekiq', 'resque', 'rq', 'kombu', 'hangfire', 'masstransit', 'nservicebus', 'stripe', 'paypal', 'braintree', 'adyen', 'twilio', 'mailgun',
+  'postmark', 'resend', 'firebase', 'supabase', 'auth0', 'okta', 'keycloak', 'openai', 'anthropic', 'ollama', 'pusher', 'ably', 'jdbc', 'jpa', 'feign',
+  'openfeign', 'retrofit', 'okhttp', 'axios', 'undici', 'requests', 'httpx', 'aiohttp', 'reqwest', 'prisma', 'typeorm', 'sequelize', 'knex', 'drizzle',
+  'sqlalchemy', 'gorm', 'sqlx', 'diesel', 'ecto', 'dapper', 'entityframeworkcore', 'restclient', 'webclient', 'resttemplate',
+  // where traces and errors go: maps draw them as outside systems
+  'zipkin', 'jaeger', 'otlp', 'sentry', 'datadog', 'newrelic', 'instana', 'honeycomb',
+]);
+export function serviceFamilies(dep: string): string[] {
+  const words = dep.toLowerCase().split(/[^a-z0-9]+/).map((w) => w.replace(/\d+$/, ''));
+  return [...new Set(words.map((w) => FAMILY[w] ?? w).filter((w) => SERVICE_WORDS.has(w)))];
 }
 const IMPORT = /^\s*(import\b|from\s+\S+\s+import\b|export\s.*\bfrom\b|(const|let|var)\s.*\brequire\(|require\s|use\s|using\s|#include\b|"[\w./-]+"$)/;
+/** An import line in this file: a bare "path" line is one only inside a Go import block, not in JSON. */
+const imports = (path: string, l: string) => IMPORT.test(l) && (path.endsWith('.go') || !/^\s*"[\w./-]+"$/.test(l));
 /** A setting naming where another service lives. */
 const ENDPOINT = /\b[A-Z][A-Z0-9_]*_(URL|URI|HOST|ENDPOINT|DSN|BROKERS?|ADDR|ADDRESS|QUEUE|TOPIC|BUCKET)\b/g;
 /** A route this code serves: Express/Fastify/Gin/Echo/chi/Flask/FastAPI, Spring, Nest, Rails, net/http. Captures the path. */
@@ -119,7 +156,7 @@ const DEV_LINE = /^\s*(?:test\w*|androidTest\w*|kapt\w*|annotationProcessor|deve
  * The runtime dependencies a whole manifest declares: dependency sections only (not dev, test or build ones, not
  * tool settings), and not the repo's own packages (workspace or path dependencies).
  */
-const TOOLING = /^(@types\/|types-|eslint|@eslint\/|@typescript-eslint\/|prettier|stylelint|ruff$|black$|mypy$|flake8|pylint|rubocop|typescript$|opentelemetry-instrumentation|@opentelemetry\/instrumentation)/i;
+const TOOLING = /^(@types\/|types-|eslint|@eslint\/|@typescript-eslint\/|prettier|stylelint|ruff$|black$|mypy$|flake8|pylint|rubocop|typescript$|opentelemetry-instrumentation|@opentelemetry\/instrumentation)|\.(Design|Tools|Analyzers|SourceGeneration)$/i;
 
 export function dependencies(path: string, text: string): Set<string> {
   const found = manifest(path, text);
@@ -198,9 +235,59 @@ export function deploymentShape(path: string, text: string): string {
     YAML_SHAPE.test(l) || /^(\S|  [\w.-]+:\s*$)/.test(l) || /^\s*-\s+([\w.:/-]+|[A-Z][A-Z0-9_]*=.*)\s*$/.test(l);
   return lines.filter((l) => l.trim() && !/^\s*(#|\{\{)/.test(l) && keep(l)).join('\n');
 }
+const ADDRESS_LIKE = /\b[A-Z][A-Z0-9_]*_(URL|URI|HOST|ADDR|ADDRESS|ENDPOINT|DSN|BROKERS?|QUEUE|TOPIC|BUCKET)\b|:\/\/|\b[a-z][\w.-]*:\d{2,5}\b/;
+/** An image by its name alone: ${REPO}/rs-cart:${TAG} and ghcr.io/x/cart@sha256:… are cart. */
+const imageName = (v: string) => v.replace(/@sha256:\w+/, '').replace(/:[^/]*$/, '').split('/').pop()!.replace(/\$\{[^}]*\}/g, '');
+
+/**
+ * What a compose file or Kubernetes manifest says runs and reaches: services and kinds by name, their images,
+ * depends_on and links, and the env vars that name an address. Undefined when the file isn't plain YAML (a Helm template).
+ */
+export function deploymentFacts(text: string): Set<string> | undefined {
+  const docs = parseAllDocuments(text);
+  if (!Array.isArray(docs) || docs.some((d) => d.errors.length)) return undefined;
+  const out = new Set<string>();
+  const env = (owner: string, k: string, v: unknown) => {
+    const line = `${k}=${typeof v === 'string' || typeof v === 'number' ? v : ''}`;
+    if (ADDRESS_LIKE.test(line)) out.add(`${owner} env ${unversioned(line)}`);
+  };
+  const walk = (owner: string, o: unknown): void => {
+    if (Array.isArray(o)) return o.forEach((x) => walk(owner, x));
+    if (!o || typeof o !== 'object') return;
+    const r = o as Record<string, unknown>;
+    if (typeof r.image === 'string') out.add(`${owner} image ${imageName(r.image)}`);
+    if (typeof r.name === 'string' && 'value' in r) env(owner, r.name, r.value);
+    for (const [k, v] of Object.entries(r)) if (k !== 'image') walk(owner, v);
+  };
+  for (const d of docs) {
+    const j = d.toJS() as Record<string, unknown> | null;
+    if (!j || typeof j !== 'object') continue;
+    if (j.services && typeof j.services === 'object') {
+      for (const [name, svc] of Object.entries(j.services as Record<string, Record<string, unknown> | null>)) {
+        out.add(`service ${name}`);
+        if (!svc) continue;
+        if (typeof svc.image === 'string') out.add(`${name} image ${imageName(svc.image)}`);
+        for (const k of ['depends_on', 'links'] as const) {
+          const deps = svc[k];
+          for (const dep of Array.isArray(deps) ? deps : Object.keys(deps ?? {})) out.add(`${name} ${k} ${String(dep).split(':')[0]}`);
+        }
+        const e = svc.environment;
+        if (Array.isArray(e)) for (const kv of e) env(name, String(kv).split('=')[0]!, String(kv).split('=').slice(1).join('='));
+        else for (const [k, v] of Object.entries(e ?? {})) env(name, k, v);
+      }
+    } else if (typeof j.kind === 'string') {
+      const meta = j.metadata as { name?: string } | undefined;
+      const owner = `${j.kind}/${meta?.name ?? '?'}`;
+      out.add(owner);
+      walk(owner, j.spec);
+    } else return undefined; // values, kustomize, other YAML: compared by lines
+  }
+  return out;
+}
+
 /** An env var in a deployment file that names no address (JAVA_OPTS, LOG_LEVEL): tuning, not a new line on the map. */
 const settingOnly = (l: string) =>
-  /^\s*((-\s*)?((name:\s*)?["']?[A-Z][A-Z0-9_]*["']?\s*([:=]|$)|value:)|(environment|env):\s*$)/.test(l) && !/\b[A-Z][A-Z0-9_]*_(URL|URI|HOST|ADDR|ADDRESS|ENDPOINT|DSN|BROKERS?|QUEUE|TOPIC|BUCKET)\b|:\/\/|\b[a-z][\w.-]*:\d{2,5}\b/.test(l);
+  /^\s*((-\s*)?((name:\s*)?["']?[A-Z][A-Z0-9_]*["']?\s*([:=]|$)|value:)|(environment|env):\s*$)/.test(l) && !ADDRESS_LIKE.test(l);
 
 /** Paths the filter never reads: tests, docs, lock files, assets, vendored code. */
 export const skipped = (path: string) => any(path, SKIP);
@@ -262,11 +349,32 @@ export function gate(
 ): GateResult {
   const reasons: string[] = [];
   const hit = new Set<string>();
-  const why = (file: string, reason: string) => {
+  let hard = false;
+  const why = (file: string, reason: string, hint = false) => {
     reasons.push(`${file}: ${reason}`);
+    if (hint) return;
     hit.add(file);
+    hard = true;
   };
   const files = parseDiff(diff);
+  // Each manifest's dependencies before and after, first: one moved from a manifest to another in this change is a move.
+  const depsOf = new Map<string, { added: string[]; removed: string[] }>();
+  for (const f of files) {
+    if (!any(f.path, MANIFESTS) || any(f.path, SKIP) || any(f.path, rules.ignore ?? [])) continue;
+    const whole = read && { before: read(f.path, 'before'), after: read(f.path, 'after') };
+    depsOf.set(
+      f.path,
+      whole && (whole.before !== undefined || whole.after !== undefined)
+        ? (() => {
+            const [b, a] = [dependencies(f.path, whole.before ?? ''), dependencies(f.path, whole.after ?? '')];
+            const theirs = (d: string) => !rules.own?.has(d.toLowerCase());
+            return { added: [...a].filter((d) => !b.has(d) && theirs(d)), removed: [...b].filter((d) => !a.has(d) && theirs(d)) };
+          })()
+        : oneSided(keys(f.added, DEP), keys(f.removed, DEP)),
+    );
+  }
+  const allAdded = new Set([...depsOf.values()].flatMap((d) => d.added));
+  const allRemoved = new Set([...depsOf.values()].flatMap((d) => d.removed));
   for (const f of files) {
     if (any(f.path, rules.ignore ?? [])) continue;
     const ruled = (rules.structural ?? []).find((g) => matchesGlob(f.path, g));
@@ -275,40 +383,57 @@ export function gate(
       continue;
     }
     if (any(f.path, SKIP)) continue;
-    if (any(f.path, CONTRACTS)) {
+    // A schema inside a tool's dot folder (.nuke/build.schema.json) is the tool's, not an API's.
+    if (any(f.path, CONTRACTS) && !/(^|\/)\.[^/]+\//.test(f.path)) {
       if (!(rules.referenced ?? []).includes(f.path)) why(f.path, 'API contract changed');
       continue;
     }
     if (any(f.path, INFRA)) {
-      const docker = /(^|\/)Dockerfile[^/]*$/.test(f.path);
-      const shape = (ls: string[]) => ls.filter((l) => !/^\s*(#|\/\/)/.test(l) && (docker ? DOCKER_SHAPE.test(l) : !settingOnly(l))).map(unversioned).filter(Boolean);
+      const addedOrDeleted = /^(new|deleted) file mode/m.test(f.text);
+      // A Dockerfile says how one part is built: only a new or removed one changes what runs.
+      if (/(^|\/)Dockerfile[^/]*$/.test(f.path)) {
+        if (addedOrDeleted) why(f.path, 'deployment file changed');
+        continue;
+      }
+      // Compose files and manifests compared whole, by what they say runs and reaches; anything else by its lines.
+      const yaml = /\.ya?ml$/.test(f.path) && read ? [read(f.path, 'before'), read(f.path, 'after')] : undefined;
+      const facts = yaml?.map((t) => (t === undefined ? new Set<string>() : deploymentFacts(t)));
+      if (facts && facts.every((x) => x)) {
+        const [b, a] = facts as Set<string>[];
+        if ([...a!].some((x) => !b!.has(x)) || [...b!].some((x) => !a!.has(x))) why(f.path, 'deployment file changed');
+        continue;
+      }
+      // Helm templates and values, kustomize: their images, kinds and addresses; affinity, storage and ports change nothing on the map.
+      const yamlFile = /\.ya?ml$/.test(f.path);
+      const shape = (ls: string[]) =>
+        ls
+          .filter((l) => l.trim() && !/^\s*(#|\/\/)/.test(l) && !settingOnly(l) && (!yamlFile || /\b(image|repository|kind)\s*:/.test(l) || ADDRESS_LIKE.test(l)))
+          .map(unversioned)
+          .filter(Boolean);
       const lines = oneSided(shape(f.added), shape(f.removed));
       if (lines.added.length || lines.removed.length) why(f.path, 'deployment file changed');
       continue;
     }
     if (any(f.path, MANIFESTS)) {
-      const whole = read && { before: read(f.path, 'before'), after: read(f.path, 'after') };
-      const deps =
-        whole && (whole.before !== undefined || whole.after !== undefined)
-          ? (() => {
-              const [b, a] = [dependencies(f.path, whole.before ?? ''), dependencies(f.path, whole.after ?? '')];
-              const theirs = (d: string) => !rules.own?.has(d.toLowerCase());
-              return { added: [...a].filter((d) => !b.has(d) && theirs(d)), removed: [...b].filter((d) => !a.has(d) && theirs(d)) };
-            })()
-          : oneSided(keys(f.added, DEP), keys(f.removed, DEP));
-      for (const d of deps.added) why(f.path, `adds dependency ${d}`);
-      for (const d of deps.removed) why(f.path, `removes dependency ${d}`);
+      const deps = depsOf.get(f.path)!;
+      // A client swapped for another of its family (streadway/amqp for amqp091-go) reaches the same thing: a hint, like any other library.
+      const families = (ds: string[]) => new Set(ds.flatMap(serviceFamilies));
+      const [gained, lost] = [families(deps.added), families(deps.removed)];
+      const reaches = (d: string, other: Set<string>) => serviceFamilies(d).some((x) => !other.has(x));
+      for (const d of deps.added) why(f.path, `adds dependency ${d}`, !reaches(d, lost) || allRemoved.has(d));
+      for (const d of deps.removed) why(f.path, `removes dependency ${d}`, !reaches(d, gained) || allAdded.has(d));
       continue;
     }
     const code = oneSided(f.added.map((l) => l.trim()), f.removed.map((l) => l.trim()));
-    const used = (lines: string[]) => lines.filter((l) => IMPORT.test(l)).flatMap(clientsIn);
+    const used = (lines: string[]) => lines.filter((l) => imports(f.path, l)).flatMap(clientsIn);
     const clients = oneSided(used(code.added), used(code.removed));
     // One more file importing what its part already uses (or one fewer, while others still do) changes no line on the map.
     for (const c of clients.added) if (!usedInPart?.(c, f.path, 'before')) why(f.path, `starts using ${c}`);
     for (const c of clients.removed) if (!usedInPart?.(c, f.path, 'after')) why(f.path, `stops using ${c}`);
     const settings = oneSided(code.added.flatMap((l) => l.match(ENDPOINT) ?? []), code.removed.flatMap((l) => l.match(ENDPOINT) ?? []));
-    for (const s of settings.added) why(f.path, `new setting ${s}`);
-    for (const s of settings.removed) why(f.path, `drops setting ${s}`);
+    // A setting's name alone is a hint: TRUST_CENTER_URL is as often a link as a service.
+    for (const s of settings.added) why(f.path, `new setting ${s}`, true);
+    for (const s of settings.removed) why(f.path, `drops setting ${s}`, true);
     const routes = oneSided(keys(code.added, ROUTE), keys(code.removed, ROUTE));
     for (const r of routes.added) why(f.path, `serves a new route ${r}`);
     for (const r of routes.removed) why(f.path, `stops serving ${r}`);
@@ -327,8 +452,14 @@ export function gate(
   }
   const before = new Set(dirs.before);
   const after = new Set(dirs.after);
-  for (const d of after) if (!before.has(d) && !any(d, rules.ignore ?? [])) reasons.push(`new top-level folder ${d}/`);
-  for (const d of before) if (!after.has(d) && !any(d, rules.ignore ?? [])) reasons.push(`top-level folder ${d}/ removed`);
+  const folder = (r: string) => {
+    reasons.push(r);
+    hard = true;
+  };
+  // A tool's dot folder (.vscode), tests or docs: not a part.
+  const part = (d: string) => !any(d, rules.ignore ?? []) && !d.startsWith('.') && !skipped(`${d}/x`) && !/^(tests?|e2e|cypress|playwright|docs?|examples?|scripts?|tools?|benchmarks?)$/i.test(d);
+  for (const d of after) if (!before.has(d) && part(d)) folder(`new top-level folder ${d}/`);
+  for (const d of before) if (!after.has(d) && part(d)) folder(`top-level folder ${d}/ removed`);
 
   let text = '';
   for (const f of files) {
@@ -342,7 +473,7 @@ export function gate(
   // A new or removed folder carries no hunk of its own: show what it holds.
   const folders = reasons.filter((r) => r.includes('top-level folder'));
   if (folders.length && !text) text = files.slice(0, 40).map((f) => f.text.split('\n').slice(0, 30).join('\n')).join('\n').slice(0, maxChars);
-  return { structural: reasons.length > 0, reasons, files: [...hit], diff: text };
+  return { structural: hard, reasons, files: [...hit], diff: text };
 }
 
 const git = (dir: string, args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', maxBuffer: 512 << 20, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -380,7 +511,7 @@ export function gateGit(repo: string, base: string, head = 'HEAD', rules: GateRu
       try {
         lines = git(repo, ['grep', '-h', '-F', '-e', lib, rev, '--', part || '.', ...SKIP.map((g) => `:(glob,exclude)${g}`)]);
       } catch {} // no match
-      seen.set(key, lines.split('\n').some((l) => IMPORT.test(l.trim()) && clientsIn(l.trim()).includes(lib)));
+      seen.set(key, lines.split('\n').some((l) => imports(path, l.trim()) && clientsIn(l.trim()).includes(lib)));
     }
     return seen.get(key)!;
   };
