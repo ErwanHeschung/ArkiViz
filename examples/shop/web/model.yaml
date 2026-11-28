@@ -1,0 +1,20 @@
+system: web
+name: Web storefront
+owner: team-web
+tags: [customer-facing]
+containers:
+  frontend:
+    kind: ui
+    tech: Next.js
+    desc: Customer storefront
+    components:
+      catalog-page: { desc: Product listing and search }
+      cart: { desc: Cart and checkout button }
+  bff:
+    kind: service
+    tech: Node
+    desc: Backend-for-frontend, aggregates APIs
+relations:
+  - { from: frontend.catalog-page, to: bff, label: GET /products }
+  - { from: frontend.cart, to: payments:api.checkout, label: POST /pay }
+  - { from: bff, to: catalog:api, label: product queries }

@@ -1,0 +1,9 @@
+name: Shop
+repos:
+  web: { path: ../web }
+  payments: { path: ../payments }
+  catalog: { path: ../catalog }
+actors:
+  customer: { desc: Person buying on the storefront }
+relations:
+  - { from: customer, to: web:frontend, label: browses and buys }

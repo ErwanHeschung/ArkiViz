@@ -1,0 +1,14 @@
+name: Card payment
+actor: customer
+steps:
+  - { from: customer, to: web:frontend.cart, label: clicks Pay }
+  - { from: web:frontend.cart, to: payments:api.checkout, label: POST /pay }
+  - { from: payments:api.checkout, to: payments:api.fraud, label: score payment }
+  - { from: payments:api.checkout, to: payments:stripe, label: charge card }
+  - branch:
+      success:
+        - { from: payments:api.checkout, to: payments:api.ledger, label: record payment }
+        - { from: payments:api.ledger, to: payments:events, label: publish payment.settled }
+        - { from: payments:events, to: catalog:api.stock, label: decrement stock }
+      declined:
+        - { from: payments:api.checkout, to: web:frontend.cart, label: "402 card declined" }

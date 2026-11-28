@@ -1,0 +1,23 @@
+system: payments
+name: Payments
+owner: team-payments
+tags: [critical]
+containers:
+  api:
+    kind: service
+    tech: Go
+    desc: Handles payments
+    components:
+      checkout: { desc: Handles /pay }
+      fraud: { desc: Risk scoring }
+      ledger: { desc: Double-entry records }
+  db: { kind: database, tech: Postgres }
+  events: { kind: queue, tech: Kafka }
+externals:
+  stripe: { desc: Card processor }
+relations:
+  - { from: api.checkout, to: api.fraud, label: score payment }
+  - { from: api.checkout, to: stripe, label: charge card }
+  - { from: api.checkout, to: api.ledger, label: writes entry }
+  - { from: api.ledger, to: db, label: SQL }
+  - { from: api.ledger, to: events, label: payment.settled, kind: async }

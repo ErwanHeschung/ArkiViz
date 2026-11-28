@@ -1,0 +1,140 @@
+# ArkiViz — plan
+
+## Why
+AI agents now write most low-level code, and humans lose the big picture. ArkiViz keeps a **human-readable architecture map** of one or many repos:
+
+- zoomable levels: landscape → system → container → component (no code level, that's the agents' job);
+- **step-through simulation of paths** (payment, user journey), with branches;
+- one website per git branch, with diagram diffs;
+- an **agent loop that keeps the map current** at minimal LLM cost.
+
+## Decisions
+| Topic | Decision |
+|---|---|
+| Source of truth | git. Each code repo keeps its slice on an **orphan `arkiviz` branch**, never in `main` diffs. Locally that branch is a git worktree at `.arkiviz/` (gitignored on main). A **workspace repo** holds the manifest, cross-repo flows, actors/externals, and descriptions of repos we can't write to. |
+| Updates | PR → one upserted "architecture impact" comment, only when structural → after merge a bot commits the patch to the `arkiviz` branch → site rebuilds. Nightly drift sweep as safety net. Humans edit meaning and "why" anytime. |
+| Language | **TypeScript** everywhere. The zoom and flow logic must run in the browser too, so one `core` package serves CLI and viewer. Runtime cost is dominated by git, network and LLM calls, not parsing. Revisit Go/Rust only for single-binary distribution or whole-repo code analysis. |
+| Runtime | Node 24 with native type stripping (no build step in dev, `erasableSyntaxOnly`), npm workspaces, `node:test`, `node:util parseArgs`, `fs.watch`. |
+| Model files | YAML (`yaml`) validated by **zod**, the single source of truth for types, also exported as JSON Schema for editor autocomplete. |
+| Git | the `git` CLI, no library. |
+| CI and hosting | GitHub Actions + GitHub Pages. |
+| LLM | one structured Messages call per structural PR (not an agent loop), `claude-opus-5-5` at low effort, returns patch ops. Haiku 5.5 only if chosen after an eval. |
+
+## UI
+Clean, modern, pro. **Every viewer step goes through `impeccable`**: direction → comp → build → finish review. Canvas nodes and edges are fully custom, never React Flow defaults.
+
+| Layer | Choice |
+|---|---|
+| Build / dev | Vite (reused by `arkiviz dev`) |
+| Framework | React |
+| Canvas | `@xyflow/react`, custom nodes and edges |
+| Layout | `elkjs` in a web worker, layouts precomputed at build time |
+| Styling | plain CSS, CSS modules, CSS variables from impeccable's `DESIGN.md`; light/dark by swapping variables |
+| Primitives | native `<dialog>`, `popover`, `<details>`, `<input type="search">` |
+| Search | ⌘K palette on `<dialog>` with a small fuzzy filter |
+| Icons | `lucide-react` |
+| Font | self-hosted variable font via `@fontsource`, picked by impeccable |
+| Motion | instant UI; motion only for state changes (drill in/out via View Transitions API, flow steps via CSS transitions) |
+| State | React state, the URL holds the view (`?view=payments.api&flow=card-payment&step=3`) |
+| Data | static `model.json`, no backend |
+
+## Repo layout (grows per milestone, nothing scaffolded ahead)
+```
+ArkiViz/
+  packages/core/      pure TS, runs in Node and browser
+    schema.ts         zod: Element, Relation, Flow, Slice, Workspace, PatchOp
+    normalize.ts      slice YAML → flat graph with full ids `scope:container.component`
+    validate.ts       dangling refs, duplicate ids, flow steps must follow relations
+    lift.ts           view(focus) → visible nodes + aggregated edges
+    flow.ts           flatten branches, project steps onto a view
+    query.ts          dependents, path A→B, flows through X
+    diff.ts           (M4) model A vs model B
+    patch.ts          (M5) apply PatchOp[] to a slice
+  packages/cli/       check, build, dev, query, init, propose, sweep
+  packages/viewer/    Vite SPA reading model.json; DESIGN.md + theme tokens
+  examples/shop/      3 repo slices + workspace, used by tests, dev and design
+  action/             reusable GitHub Action (M4–M5)
+  skills/arkiviz-init/  Claude Code skill to bootstrap a slice from code (M5)
+```
+
+## Model format
+A **slice** describes one repo (see `examples/shop/payments/model.yaml`):
+
+```yaml
+system: payments
+name: Payments
+owner: team-payments
+containers:
+  api:
+    kind: service            # service | database | queue | ui | job | ...
+    tech: Go
+    components:
+      checkout: { desc: Handles /pay }
+      ledger:   { desc: Double-entry records }
+  db: { kind: database, tech: Postgres }
+externals:
+  stripe: { desc: Card processor }
+relations:
+  - { from: api.checkout, to: api.ledger, label: writes entry }
+  - { from: api.checkout, to: stripe, label: charge card }
+```
+
+- **Ids** resolve inside the file's own scope. Other scopes use a prefix: `payments:api.checkout`. The workspace scope is `workspace` (actors, shared externals).
+- Relations are declared in the slice of the **caller**, at the most detailed level known.
+- Explicit `{ from, to }` objects only, no arrow-string shorthand.
+
+**Lifting (the core of zoom).** In a view focused on F, an endpoint inside F maps to its ancestor that is a direct child of F. An endpoint outside F maps to its ancestor that is a child of its lowest common ancestor with F, and is shown as a context node. Self-loops are dropped; duplicate edges merge, keeping count and labels.
+
+**Flows.** A step `a → b` is valid if and only if some relation connects them, in either direction (replies and consumed events travel back along the same relation), where each endpoint matches by ancestry: x is a or an ancestor or descendant of a, same for y and b. So flows can be written more or less detailed than the relations, but can't drift from reality. Steps are projected with the same lifting; consecutive steps that collapse inside one node render as an internal pulse. `branch:` blocks hold alternatives (success / declined / timeout).
+
+## Milestones
+
+### M0 — Bootstrap
+- [x] Repo, `PLAN.md`, `README.md`, `.gitignore`, root `package.json`.
+- [x] `examples/shop`: web, payments, catalog slices + workspace with one flow.
+- [ ] Optional: `arkiviz.dev` domain, `arkiviz` npm placeholder.
+
+### M1 — One repo + viewer
+1. core: `schema`, `normalize`, `validate`, `lift`, `query` (dependents/impact), with tests.
+2. cli: `arkiviz check <dir>`, `arkiviz build <dir> -o out/`, `arkiviz dev <dir>` (live reload).
+3. **impeccable direction**: canvas, nodes by kind, edges, breadcrumb, details panel, search/filters, light/dark → approved comp + `DESIGN.md` + tokens.
+4. viewer: drill-down + breadcrumb, details panel (desc, owner, tech, repo link, related flows), ⌘K search, tag/owner filters, focus mode, impact view, SVG/PNG export.
+5. **impeccable finish review** against the comp.
+
+### M2 — Flows
+- Flow schema with `branch:` blocks, validation, projection.
+- Flow player (impeccable): list, step ←/→, branch picker, active edge highlight at any zoom, step notes.
+- Path finder A→B, "flows through X".
+- `arkiviz query element|flow|dependents|path [--json]`, the future MCP surface.
+
+### M3 — Multi-repo workspace
+- `arkiviz.yaml`: `repos: { name: { git, branch } | { path } }`, local overrides `--local payments=../payments`.
+- Merge slices, resolve prefixes, workspace-described repos (`repos/<name>.yaml`), workspace actors/externals and `flows/`.
+- Viewer: landscape view, group/filter by repo and owner.
+
+### M4 — Branches and deploy
+- `arkiviz init`: orphan `arkiviz` branch + `.arkiviz/` worktree + `.gitignore` entry.
+- Shallow fetch of each repo's `arkiviz` branch.
+- `core/diff.ts` + viewer diff mode (added / removed / changed), branch switcher via `branches.json`.
+- `action/`: build workspace → GitHub Pages, one subfolder per branch; member repos trigger via `repository_dispatch`, nightly fallback.
+
+### M5 — Agent loop (cost-optimized)
+- **Deterministic gate**, $0 for most PRs: imports, HTTP/queue/DB clients, dependency manifests, Docker/k8s/infra, URL env vars, top-level dirs added/removed. Globs overridable in the manifest.
+- **propose**: one `@anthropic-ai/sdk` call, `claude-opus-5-5`, effort `low`, structured output `PatchOp[]`, `fallbacks: "default"`. Prompt order for caching: system → schema → this repo's slice (`cache_control`) → relevant diff hunks last. Validate by applying + `validate`; one retry with the errors.
+- **PR comment**: one upserted comment (`<!-- arkiviz -->`) with summary, preview link, and the patch keyed by head SHA.
+- **Post-merge**: reuse the stored patch if the touched files didn't change since; otherwise recompute. Bot commits to the `arkiviz` branch.
+- **sweep**: nightly via the **Batch API** (−50%), only repos with commits since `lastSweptSha`; one PR per repo against its `arkiviz` branch; flow-break alerts.
+- **Bootstrap**: `skills/arkiviz-init` generates the first slice locally with Claude Code (human reviews), never from CI.
+- **Caps**: per-run token budget, monthly per-repo call cap in the manifest, Console spend limit.
+- Target: ≈ $0.10 per structural PR, ≈ $4–5/month for 200 PRs. Optional eval (recorded diffs → expected patches) to compare Opus-low with Haiku 5.5.
+
+### Later, only on demand
+MCP server wrapping `query` · in-browser editing · manual layout pins · auth for private sites · runtime traces (OpenTelemetry) for drift detection · Radix or similar if native primitives fall short · Playwright e2e after M2.
+
+## Verification
+- `npm test`: lift (inside/outside focus, LCA context nodes, dedupe), validate (dangling ref, duplicate id, invalid flow step), flow projection, patch apply, gate rules.
+- `arkiviz check examples/shop/payments` passes; a broken ref gives a clear error and a non-zero exit.
+- `arkiviz dev examples/shop/payments`: drill down, breadcrumb back, focus, impact, search; M2: play *Card payment* at every zoom level.
+- impeccable finish review passes at M1 and M2.
+- M4: a test branch in a sandbox repo gets its own Pages URL; diff mode shows the change.
+- M5: `propose` on 5 recorded diffs (real API, ask before spending), patches validate, `cache_read_input_tokens > 0` on the second push of the same PR.

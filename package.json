@@ -1,0 +1,10 @@
+{
+  "name": "arkiviz-monorepo",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "test": "node --test"
+  }
+}

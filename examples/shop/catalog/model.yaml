@@ -1,0 +1,18 @@
+system: catalog
+name: Catalog
+owner: team-catalog
+containers:
+  api:
+    kind: service
+    tech: Python
+    desc: Products, prices, stock
+    components:
+      products: { desc: Product CRUD }
+      stock: { desc: Stock levels }
+  search: { kind: database, tech: OpenSearch }
+  db: { kind: database, tech: Postgres }
+relations:
+  - { from: api.products, to: search, label: index }
+  - { from: api.products, to: db, label: SQL }
+  - { from: api.stock, to: db, label: SQL }
+  - { from: api.stock, to: payments:events, label: consumes payment.settled, kind: async }
