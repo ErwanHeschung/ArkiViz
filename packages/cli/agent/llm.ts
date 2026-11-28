@@ -1,3 +1,5 @@
+import { execFile } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
@@ -136,6 +138,61 @@ export function openaiCompatible(o: { url: string; model: string; key?: string; 
   };
 }
 
+/** Runs `claude` with these arguments and this stdin; resolves with stdout. */
+export type RunClaude = (args: string[], input: string) => Promise<string>;
+
+const runClaude: RunClaude = (args, input) =>
+  new Promise((resolve, reject) => {
+    // Without the API key variables, Claude Code uses its own login: the developer's subscription.
+    const { ANTHROPIC_API_KEY: _k, ANTHROPIC_AUTH_TOKEN: _t, ...env } = process.env;
+    const child = execFile('claude', args, { cwd: tmpdir(), env, maxBuffer: 64 << 20, timeout: 10 * 60_000 }, (err, stdout, stderr) => {
+      if (!err) return resolve(stdout);
+      const why = (err as NodeJS.ErrnoException).code === 'ENOENT' ? 'Claude Code is not installed (npm install -g @anthropic-ai/claude-code)' : (stderr || stdout || err.message).trim().slice(0, 400);
+      reject(new Error(`claude -p failed: ${why}`));
+    });
+    child.stdin!.end(input);
+  });
+
+/**
+ * Claude through the developer's own Claude Code (`claude -p`): their subscription login, no API key.
+ * One call per question, in an empty folder, with no tools, no settings, hooks, MCP servers or skills: only the prompt.
+ * For developers on their own machine; CI uses an API key or another provider.
+ */
+export function claudeCode(o: { model?: string; run?: RunClaude } = {}): LLM {
+  // Claude Code validates --json-schema as draft-07, and refuses the 2020-12 `$schema` zod writes by default.
+  const { $schema: _, ...draft7 } = z.toJSONSchema(Patch, { target: 'draft-7' });
+  const schema = JSON.stringify(draft7);
+  return {
+    name: o.model ? `${o.model} through Claude Code` : 'Claude Code',
+    async ask(p, retry) {
+      const args = [
+        '-p', '--output-format', 'json', '--json-schema', schema, '--system-prompt', p.system.join('\n\n'),
+        '--tools', '', '--strict-mcp-config', '--disable-slash-commands', '--setting-sources', '', '--no-session-persistence',
+        '--effort', 'low', ...(o.model ? ['--model', o.model] : []),
+      ];
+      const input = [`${p.cached}\n\n${p.tail}`, ...(retry ? [`Your answer was:\n${JSON.stringify(retry.answer.raw)}`, retryText(retry.errors)] : [])].join('\n\n');
+      const out = JSON.parse(await (o.run ?? runClaude)(args, input)) as {
+        is_error?: boolean;
+        subtype?: string;
+        result?: string;
+        structured_output?: unknown;
+        stop_reason?: string;
+        usage?: { input_tokens?: number; output_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number };
+      };
+      if (out.is_error) throw new Error(`Claude Code: ${out.result ?? out.subtype ?? 'error'}`);
+      const parsed = Patch.safeParse(out.structured_output);
+      const u = out.usage ?? {};
+      return {
+        patch: parsed.success ? parsed.data : parsePatch(out.result ?? ''),
+        stop: out.stop_reason === 'refusal' ? 'refused' : out.stop_reason === 'max_tokens' ? 'cut' : 'done',
+        // No dollars: it counts against the subscription's limits, not a bill.
+        usage: { input: u.input_tokens ?? 0, output: u.output_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0 },
+        raw: out.structured_output ?? out.result,
+      };
+    },
+  };
+}
+
 /** A patch out of a model's text, tolerating a ```json fence around it. */
 function parsePatch(text: string): Patch | null {
   try {
@@ -147,13 +204,15 @@ function parsePatch(text: string): Patch | null {
 }
 
 /**
- * The provider from the environment. ARKIVIZ_LLM_URL set: an OpenAI-compatible server
- * (ARKIVIZ_LLM_MODEL, ARKIVIZ_LLM_KEY, ARKIVIZ_LLM_PRICE="in,out" $/M tokens). Otherwise Claude (ANTHROPIC_API_KEY or `ant auth login`).
+ * The AI to use: the environment, else what `arkiviz setup` saved.
+ * - ARKIVIZ_LLM_URL: an OpenAI-compatible server (ARKIVIZ_LLM_MODEL, ARKIVIZ_LLM_KEY, ARKIVIZ_LLM_PRICE="in,out" $/M tokens).
+ * - ARKIVIZ_LLM_PROVIDER=claude-code: the developer's Claude Code, on their subscription.
+ * - Otherwise Claude through the API (ANTHROPIC_API_KEY). ARKIVIZ_LLM_PROVIDER=anthropic forces it.
  */
-/** The AI to use: the environment, else what `arkiviz setup` saved. */
 export function fromEnv(env: Record<string, string | undefined> = { ...readConfig(), ...process.env }): LLM {
+  if (env.ARKIVIZ_LLM_PROVIDER === 'claude-code' && !env.ARKIVIZ_LLM_URL) return claudeCode({ model: env.ARKIVIZ_LLM_MODEL || undefined });
   if (!env.ARKIVIZ_LLM_URL) {
-    if (!env.ANTHROPIC_API_KEY && !env.ANTHROPIC_AUTH_TOKEN) throw new Error('no AI set up: run arkiviz setup, or set ANTHROPIC_API_KEY (or ARKIVIZ_LLM_URL for another AI)');
+    if (!env.ANTHROPIC_API_KEY && !env.ANTHROPIC_AUTH_TOKEN) throw new Error('no AI set up: run arkiviz setup (it finds Claude Code, an API key or Ollama on this computer)');
     return anthropic(new Anthropic({ apiKey: env.ANTHROPIC_API_KEY }), env.ARKIVIZ_LLM_MODEL || undefined);
   }
   if (!env.ARKIVIZ_LLM_MODEL) throw new Error('ARKIVIZ_LLM_URL is set: name the model in ARKIVIZ_LLM_MODEL');

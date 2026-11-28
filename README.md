@@ -31,7 +31,8 @@ arkiviz query element|dependents|path|flow … [--json]    answers for people an
 arkiviz propose [dir] --base <ref> [--pr <n>] [--dry-run]   what a change does to the map (free filter, then one Claude call)
 arkiviz apply [dir] (--pr <n> | --patch <file>)          after a merge: write the change into .arkiviz/model.yaml
 arkiviz sweep [dir] [--since <date>] [--dry-run]         nightly drift check through the Batch API
-arkiviz setup                            choose the agent's AI once (Claude or any OpenAI-compatible API), saved for next time
+arkiviz setup                            choose the agent's AI once, saved for next time: your Claude subscription through
+                                         Claude Code (no API key), Claude by API key, or any OpenAI-compatible API
   --local <repo>=<path>                  use a local checkout for one of the workspace's repos
 ```
 

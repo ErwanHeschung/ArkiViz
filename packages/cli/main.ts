@@ -10,6 +10,7 @@ import { query } from './query.ts';
 import { init } from './init.ts';
 import { publish } from './publish.ts';
 import { runApply, runPropose, runSweep, type Dry } from './agent/run.ts';
+import { fromEnv } from './agent/llm.ts';
 import { configPath, detect, direct, readConfig, ready, setup, terminal, writeConfig } from './agent/setup.ts';
 
 const USAGE = `arkiviz <command> <dir...>        (no command, in a terminal: a menu)
@@ -35,13 +36,15 @@ const USAGE = `arkiviz <command> <dir...>        (no command, in a terminal: a m
                             after a merge: write the pull request's patch into .arkiviz/model.yaml (the caller commits)
   sweep [dir] [--since <git date>] [--dry-run]
                             nightly: what the branch changed since then that the map doesn't show
-  setup                     choose the AI the agent uses (Claude, or any OpenAI-compatible API) and save it for next time
+  setup                     choose the AI the agent uses and save it for next time: your Claude subscription through
+                            Claude Code (no API key), Claude by API key, or any OpenAI-compatible API
     --key <key>             no questions: save this key (Claude, unless --url); --key - reads it from stdin,
                             out of your shell history
     --url <url> --model <name> [--price in,out]   an OpenAI-compatible server instead
     --auto                  no questions: use the first AI this computer already has (a key in ANTHROPIC_API_KEY,
                             OPENAI_API_KEY, MISTRAL_API_KEY or OPENROUTER_API_KEY with --model, or a local Ollama)
-  The environment wins over setup: ANTHROPIC_API_KEY for Claude, or ARKIVIZ_LLM_URL for an OpenAI-compatible server
+  The environment wins over setup: ARKIVIZ_LLM_PROVIDER=claude-code for Claude Code (on your own machine),
+  ANTHROPIC_API_KEY for Claude by API, or ARKIVIZ_LLM_URL for an OpenAI-compatible server
   (ARKIVIZ_LLM_MODEL, ARKIVIZ_LLM_KEY, ARKIVIZ_LLM_PRICE="in,out" in $ per million tokens).
 
   --local <name>=<path>     use a local checkout for one of the workspace's repos (repeatable)
@@ -244,12 +247,12 @@ if (command === 'setup' && values.auto) {
       else if (out.proposal || out.state?.patch.ops.length) {
         p.note(readable(out.text), 'On the pull request');
         const u = out.proposal?.usage;
-        if (u) p.log.info(`${out.proposal!.calls} call(s) · ${u.input} in, ${u.output} out, ${u.cacheRead} from cache${u.dollars === undefined ? '' : ` · ≈ $${u.dollars.toFixed(3)}`}`);
+        if (u) p.log.info(`${out.proposal!.calls} call(s) · ${u.input + u.cacheWrite + u.cacheRead} in (${u.cacheRead} from cache), ${u.output} out${u.dollars === undefined ? '' : ` · ≈ $${u.dollars.toFixed(3)}`}`);
         p.outro(pr ? `Comment updated on #${pr}` : 'Nothing posted: add --pr <n> on a pull request');
       } else done(out.text);
       if (!human && out.proposal) {
         const u = out.proposal.usage;
-        console.error(`${out.proposal.calls} call(s) · ${u.input} in, ${u.output} out, ${u.cacheRead} from cache${u.dollars === undefined ? '' : ` · ≈ $${u.dollars.toFixed(3)}`}`);
+        console.error(`${out.proposal.calls} call(s) · ${u.input + u.cacheWrite + u.cacheRead} in (${u.cacheRead} from cache), ${u.output} out${u.dollars === undefined ? '' : ` · ≈ $${u.dollars.toFixed(3)}`}`);
       }
     } else if (command === 'apply') {
       const out = await runApply(dirs[0]!, { pr, repo, patchFile: values.patch, base: values.base });
@@ -367,10 +370,17 @@ function report(issues: Issue[], summary: string): boolean {
   return !errors;
 }
 
-/** A dry run for people: why it looks structural, then the price of finding out. */
+/** A dry run for people: why it looks structural, then the price of finding out (none extra on a subscription). */
 function dryRun(d: Dry, how: string) {
   p.log.message(d.reasons.map((r) => `${styleText('dim', '•')} ${r}`).join('\n'));
-  p.outro(`Would send ≈${d.tokens} tokens: ≈ $${d.dollars.toFixed(3)} ${how}. Dry run, no call made.`);
+  let ai: string | undefined;
+  try {
+    ai = fromEnv().name;
+  } catch {
+    // no AI set up yet: show the API price
+  }
+  const cost = ai?.includes('Claude Code') ? 'through Claude Code, on your subscription' : `≈ $${d.dollars.toFixed(3)} ${how}`;
+  p.outro(`Would send ≈${d.tokens} tokens: ${cost}. Dry run, no call made.`);
 }
 
 /** The pull request text minus what only GitHub reads (state, HTML comments, details tags). */
@@ -378,5 +388,6 @@ function readable(markdown: string): string {
   return markdown
     .replace(/<!--[\s\S]*?-->\n?/g, '')
     .replace(/<\/?(details|summary|sub)>/g, '')
+    .replace(/\n{3,}/g, '\n\n')
     .trim();
 }

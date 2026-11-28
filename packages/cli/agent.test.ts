@@ -270,12 +270,13 @@ test('setup: finds the AI this computer already has, sending no key anywhere', a
     asked.push(url);
     return new Response(JSON.stringify({ models: [{ name: 'qwen3' }] }));
   }) as typeof fetch;
-  const found = await detect({ ANTHROPIC_API_KEY: 'sk-ant-env', OPENAI_API_KEY: 'sk-o' }, ollama);
+  const noClaudeCode = async () => null;
+  const found = await detect({ ANTHROPIC_API_KEY: 'sk-ant-env', OPENAI_API_KEY: 'sk-o' }, ollama, noClaudeCode);
   assert.deepEqual(asked, ['http://localhost:11434/api/tags'], 'only Ollama on this computer is asked');
   assert.deepEqual(found.map((f) => [f.label, ready(f)]), [['Claude', true], ['OpenAI', false], ['Ollama · qwen3', true]]);
   assert.deepEqual(found[2]!.config, { ARKIVIZ_LLM_URL: 'http://localhost:11434/v1', ARKIVIZ_LLM_MODEL: 'qwen3' });
 
-  const none = await detect({}, (async () => { throw new Error('refused'); }) as typeof fetch);
+  const none = await detect({}, (async () => { throw new Error('refused'); }) as typeof fetch, noClaudeCode);
   assert.deepEqual(none, [], 'no keys, no Ollama');
 
   const ui = (...a: string[]) => ({
@@ -295,4 +296,40 @@ test('setup: the Claude key can only be skipped when a saved or environment key 
   await setup(ui, { ANTHROPIC_API_KEY: 'sk-saved' });
   await setup(ui, {}, [{ label: 'Claude', hint: '', config: { ANTHROPIC_API_KEY: 'sk-env' } }]);
   assert.deepEqual(skippable, [false, true], 'a found key is picked from the menu: no key question at all');
+});
+
+test('Claude Code: found when logged in, called with no tools or settings, used on a subscription', async () => {
+  const { detect, setup } = await import('./agent/setup.ts');
+  const { claudeCode, fromEnv } = await import('./agent/llm.ts');
+  const offline = (async () => { throw new Error('no Ollama'); }) as typeof fetch;
+  const found = await detect({ ANTHROPIC_API_KEY: 'sk-ant' }, offline, async () => ({ loggedIn: true, authMethod: 'claude.ai' }));
+  assert.deepEqual(found.map((f) => [f.label, f.hint]), [['Claude Code', 'your Claude subscription, no API key'], ['Claude', 'key found in ANTHROPIC_API_KEY']], 'the subscription comes first');
+  assert.deepEqual(await detect({}, offline, async () => ({ loggedIn: false })), []);
+  const pick = async (choice: string) => setup({ choose: async () => choice, text: async () => '', secret: async () => '' });
+  assert.deepEqual(await pick('claude-code'), { ARKIVIZ_LLM_PROVIDER: 'claude-code' }, 'offered even before logging in');
+
+  const patch: Patch = { summary: 'Adds the refund route', ops: [{ op: 'add_relation', from: 'api', to: 'stripe', label: 'POST /refunds' }] };
+  const calls: { args: string[]; input: string }[] = [];
+  const llm = claudeCode({
+    model: 'opus',
+    run: async (args, input) => {
+      calls.push({ args, input });
+      return JSON.stringify({ type: 'result', subtype: 'success', is_error: false, structured_output: patch, usage: { input_tokens: 900, output_tokens: 60 }, total_cost_usd: 0.02 });
+    },
+  });
+  const answer = await llm.ask({ system: ['rules', 'format'], cached: 'the model', tail: 'the diff' });
+  assert.deepEqual(answer.patch, patch);
+  assert.equal(answer.usage.dollars, undefined, 'a subscription has no per-call price');
+  const flag = (name: string) => calls[0]!.args[calls[0]!.args.indexOf(name) + 1];
+  assert.equal(flag('--tools'), '', 'no tools: it only answers');
+  assert.equal(flag('--setting-sources'), '', "none of the developer's settings, hooks or CLAUDE.md");
+  assert.equal(flag('--model'), 'opus');
+  assert.equal(flag('--system-prompt'), 'rules\n\nformat');
+  assert.ok(calls[0]!.args.includes('--strict-mcp-config') && calls[0]!.args.includes('--no-session-persistence'));
+  assert.equal(calls[0]!.input, 'the model\n\nthe diff', 'the prompt goes in on stdin, not in the arguments');
+  await assert.rejects(claudeCode({ run: async () => JSON.stringify({ is_error: true, result: 'usage limit reached' }) }).ask({ system: [], cached: '', tail: '' }), /usage limit reached/);
+
+  assert.equal(fromEnv({ ARKIVIZ_LLM_PROVIDER: 'claude-code', ANTHROPIC_API_KEY: 'sk-ant' }).name, 'Claude Code', 'the saved choice beats a key lying in the environment');
+  assert.throws(() => fromEnv({ CLAUDE_CODE_OAUTH_TOKEN: 'tok' }), /arkiviz setup/, 'a subscription token is never picked up on its own: no subscription in CI');
+  assert.equal(fromEnv({ ARKIVIZ_LLM_PROVIDER: 'anthropic', ANTHROPIC_API_KEY: 'sk-ant' }).name, 'claude-opus-5-5');
 });

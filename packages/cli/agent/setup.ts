@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -52,13 +53,36 @@ const KEYS: [env: string, label: string, url?: string][] = [
   ['OPENROUTER_API_KEY', 'OpenRouter', 'https://openrouter.ai/api/v1'],
 ];
 
-/** Look, without sending any key anywhere: environment variables, then Ollama's model list on localhost. */
-export async function detect(env: Record<string, string | undefined> = process.env, get: typeof fetch = fetch): Promise<Found[]> {
-  const found = KEYS.filter(([name]) => env[name]).map(([name, label, url]): Found => ({
+/** Claude Code's login, from `claude auth status` (no model call); null when it isn't installed or answers oddly. */
+export type ClaudeStatus = () => Promise<{ loggedIn?: boolean; authMethod?: string } | null>;
+const claudeStatus: ClaudeStatus = () =>
+  new Promise((resolve) =>
+    execFile('claude', ['auth', 'status', '--json'], { timeout: 10_000 }, (err, stdout) => {
+      try {
+        resolve(err ? null : JSON.parse(stdout));
+      } catch {
+        resolve(null);
+      }
+    }),
+  );
+
+/** The setting that sends the agent through Claude Code. */
+const CLAUDE_CODE: Config = { ARKIVIZ_LLM_PROVIDER: 'claude-code' };
+
+/**
+ * Look, without sending any key anywhere: a logged-in Claude Code first (a subscription costs nothing more),
+ * then API keys in the environment, then Ollama's model list on localhost.
+ */
+export async function detect(env: Record<string, string | undefined> = process.env, get: typeof fetch = fetch, status: ClaudeStatus = claudeStatus): Promise<Found[]> {
+  const cc = await status();
+  const found: Found[] = cc?.loggedIn
+    ? [{ label: 'Claude Code', hint: cc.authMethod === 'claude.ai' ? 'your Claude subscription, no API key' : 'your Claude Code login', config: CLAUDE_CODE }]
+    : [];
+  found.push(...KEYS.filter(([name]) => env[name]).map(([name, label, url]): Found => ({
     label,
     hint: `key found in ${name}`,
     config: url ? { ARKIVIZ_LLM_URL: url, ARKIVIZ_LLM_KEY: env[name]! } : { ANTHROPIC_API_KEY: env[name]! },
-  }));
+  })));
   const ollama = (env.OLLAMA_HOST ? (/^https?:/.test(env.OLLAMA_HOST) ? env.OLLAMA_HOST : `http://${env.OLLAMA_HOST}`) : 'http://localhost:11434').replace(/\/+$/, '');
   try {
     const res = await get(`${ollama}/api/tags`, { signal: AbortSignal.timeout(500) });
@@ -80,11 +104,15 @@ export async function setup(ui: Prompts, old: Config = {}, found: Found[] = []):
     'Which AI should the agent use?',
     [
       ...found.map((f, i) => ({ value: `found:${i}`, label: f.label, hint: f.hint })),
-      { value: 'claude', label: found.length ? 'Claude, with another key' : 'Claude', hint: 'through the Anthropic API' },
+      ...(found.some((f) => f.config.ARKIVIZ_LLM_PROVIDER)
+        ? []
+        : [{ value: 'claude-code', label: 'Claude Code', hint: 'your Claude subscription: install Claude Code, then claude auth login' }]),
+      { value: 'claude', label: 'Claude, with an API key', hint: 'billed per call by the Anthropic API' },
       { value: 'other', label: 'Another AI', hint: 'any OpenAI-compatible API: OpenAI, Mistral, OpenRouter, Ollama, vLLM…' },
     ],
     found.length ? 'found:0' : wasClaude ? 'claude' : 'other',
   );
+  if (pick === 'claude-code') return CLAUDE_CODE;
   if (pick.startsWith('found:')) {
     const f = found[Number(pick.slice(6))]!;
     if (ready(f)) return f.config;
