@@ -1,4 +1,5 @@
 import type { Schema } from '@arkiviz/core';
+import { typeOf } from './shape.ts';
 import s from './Payload.module.css';
 
 type Sides = { request?: Schema; response?: Schema; message?: Schema };
@@ -58,12 +59,4 @@ function Fields({ schema }: { schema: Schema }) {
       ))}
     </ul>
   );
-}
-
-function typeOf(f: Schema): string {
-  if (f.circular) return `${f.circular} (repeats)`;
-  if (f.enum) return f.enum.map(String).join(' | ');
-  const t = Array.isArray(f.type) ? f.type.join(' | ') : (f.type ?? (f.properties ? 'object' : f.title ?? 'any'));
-  const base = t === 'array' && f.items ? `${typeOf(f.items)}[]` : t;
-  return [base, f.format, f.nullable ? 'or null' : ''].filter(Boolean).join(' · ');
 }

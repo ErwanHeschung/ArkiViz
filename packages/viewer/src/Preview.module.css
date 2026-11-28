@@ -1,0 +1,22 @@
+/* A line's payload at a glance: a small sheet under the label, field names in mono, types in Ink 2. */
+.preview {
+  position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+  display: none; flex-direction: column; gap: 8px;
+  min-width: 220px; max-width: 360px; padding: 10px 12px 8px;
+  background: var(--schedule); border: 1px solid var(--schedule-rule); border-radius: 3px; box-shadow: var(--shadow);
+  color: var(--ink); text-align: left; white-space: normal; cursor: default;
+}
+.relation { display: flex; flex-direction: column; gap: 6px; }
+.relation + .relation { padding-top: 8px; border-top: 1px solid var(--schedule-rule); }
+.label { font-size: var(--text-sm); font-weight: 650; color: var(--ink); }
+.side { display: flex; flex-direction: column; gap: 3px; }
+.head { display: flex; align-items: baseline; gap: 8px; }
+.name { font-size: var(--text-xs); font-weight: 650; font-stretch: 86%; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2); }
+.title { margin-left: auto; font-size: var(--text-xs); color: var(--ink-2); }
+.rows { display: flex; flex-direction: column; gap: 1px; }
+.row { display: flex; align-items: baseline; gap: 10px; }
+.field { font-size: var(--text-sm); font-weight: 600; color: var(--ink); }
+.opt { color: var(--ink-2); font-weight: 500; }
+.type { margin-left: auto; font-size: var(--text-sm); color: var(--ink-2); text-align: right; overflow-wrap: anywhere; }
+.more { font-size: var(--text-xs); color: var(--ink-2); font-style: italic; }
+.foot { padding-top: 6px; border-top: 1px solid var(--schedule-rule); font-size: var(--text-xs); color: var(--ink-2); }

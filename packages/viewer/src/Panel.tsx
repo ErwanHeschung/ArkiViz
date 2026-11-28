@@ -335,7 +335,10 @@ export function Panel({ graph, view, selected, mode, play, line, side, diff, mat
           reverse: !!l?.reverse,
           steps: l?.steps,
           ways: l?.ways,
-          payload: e.relations.some((i) => graph.relations[i]?.payload),
+          payloads: e.relations.flatMap((i) => {
+            const r = graph.relations[i];
+            return r?.payload ? [{ label: r.label, payload: r.payload }] : [];
+          }),
           change,
           quiet: !!changes && !change,
           open: () => onLine(key),

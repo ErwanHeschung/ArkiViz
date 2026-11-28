@@ -2,6 +2,7 @@ import { memo } from 'react';
 import { EdgeLabelRenderer, type Edge, type EdgeProps } from '@xyflow/react';
 import type { Change } from '@arkiviz/core';
 import type { Lamp } from './Plate.tsx';
+import { Preview, type Carried } from './Preview.tsx';
 import s from './Track.module.css';
 
 type Point = { x: number; y: number };
@@ -18,8 +19,8 @@ export type TrackData = {
   steps?: StepMark[];
   /** While a flow plays: which ends get an arrowhead. Otherwise the call's direction. */
   ways?: { fwd: boolean; back: boolean };
-  /** Some relation on this line says what it carries. */
-  payload: boolean;
+  /** What the line's relations carry, those that say: previewed on its label. */
+  payloads: Carried[];
   /** Against the default branch. */
   change?: Change;
   quiet?: boolean;
@@ -89,15 +90,16 @@ export const Track = memo(function Track({ id, data }: EdgeProps<TrackEdge>) {
       {data.ways?.back && <path d={head([...data.points].reverse())} className={s.head} />}
       {data.text && data.label && (
         <EdgeLabelRenderer>
+          <span className={`${s.hold} nodrag nopan`} style={{ transform: `translate(-50%, -50%) translate(${data.label.x}px, ${data.label.y}px)` }}>
           <button
-            className={`${s.label} nodrag nopan`}
+            className={s.label}
             data-lamp={data.lamp}
             data-dim={data.dim || undefined}
             data-change={data.change}
             data-quiet={data.quiet || undefined}
-            style={{ transform: `translate(-50%, -50%) translate(${data.label.x}px, ${data.label.y}px)` }}
             onClick={data.open}
-            aria-label={`Line: ${data.text}${data.payload ? ', with payload' : ''}`}
+            aria-label={`Line: ${data.text}${data.payloads.length ? ', with payload' : ''}`}
+            aria-describedby={data.payloads.length ? `${id}-carries` : undefined}
           >
             {data.steps
               ? data.steps.map((m, i) => (
@@ -108,8 +110,10 @@ export const Track = memo(function Track({ id, data }: EdgeProps<TrackEdge>) {
                   </span>
                 ))
               : data.text}
-            {data.payload && <span className={s.mark} aria-hidden>{'{ }'}</span>}
+            {data.payloads.length > 0 && <span className={s.mark} aria-hidden>{'{ }'}</span>}
           </button>
+          {data.payloads.length > 0 && !data.dim && <Preview id={`${id}-carries`} items={data.payloads} text={data.text} />}
+          </span>
         </EdgeLabelRenderer>
       )}
     </g>

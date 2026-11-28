@@ -82,9 +82,12 @@
 .sep { color: var(--ink-2); margin: 0 2px 0 -2px; }
 
 /* Label: a small pill riding the line, same surface as the key and the schedule. */
+.hold { position: absolute; pointer-events: all; }
+/* The preview shows on hover, and on keyboard focus of the label; the hovered label rises above its neighbours. */
+.hold:hover, .hold:focus-within { z-index: 10; }
+.hold:hover > [role='tooltip'], .hold:has(> .label:focus-visible) > [role='tooltip'] { display: flex; }
 .label {
-  position: absolute;
-  pointer-events: all;
+  position: relative;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
