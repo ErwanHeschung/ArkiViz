@@ -177,12 +177,14 @@ arkiviz init
 never shows up in your code's diffs. It then offers to draft the map:
 
 ```bash
-arkiviz draft            # or later, any time; --dry-run shows the size of the call first
+arkiviz draft            # or later, any time; --dry-run shows the size of the call, --show the exact text
 ```
 
-The draft reads your committed code for free (dependencies, the clients used, the routes served and called, settings,
-Docker and Kubernetes files, API contracts, and which of your own packages use which), then makes one AI call that
-writes the first map. The result is checked like any change before it is written. It is a first draft: review it.
+The draft reads your committed code for free (dependencies, the clients used, the routes served and called, the services
+and events named, settings, Docker and Kubernetes files, API contracts, and which of your own packages use which), then
+makes one AI call that writes the first map. The result is checked like any change before it is written, and clues
+the map left out (a service the code calls with no line to it, events with no queue) get one more try.
+It is a first draft: review it. A library, with nothing that runs on its own, gets no map.
 
 Share it when it looks right:
 
@@ -305,7 +307,7 @@ Add `--json` for scripts and agents.
 | `arkiviz` | In a terminal: a menu of what you can do |
 | `arkiviz setup` | Choose the agent's AI once (`--auto`, or `--key` / `--url` / `--model` / `--price`) |
 | `arkiviz init [dir]` | Set a repository up: the map on the orphan `arkiviz` branch, in `.arkiviz/` |
-| `arkiviz draft [dir]` | The first map, written by the AI from the code (`--replace`, `--dry-run`) |
+| `arkiviz draft [dir]` | The first map, written by the AI from the code (`--replace`, `--dry-run`, `--show`) |
 | `arkiviz check <dir...>` | Validate a repository's map, or a workspace and all its repositories |
 | `arkiviz dev <dir...>` | The viewer, reloading on save (`--compare <dir>` shows what changed against another map) |
 | `arkiviz build <dir...> -o <out>` | A static site for any web server (`--branch <name>`) |
@@ -387,7 +389,10 @@ files plus one `model.json`.
 
 - Reading, checking and drawing maps never calls an AI.
 - The agent sends the chosen AI the map and the parts of a change the filter selected, and the draft sends a summary
-  of the code plus deployment files and contracts. Nothing else leaves your machine or your CI.
+  of the code plus deployment files, settings files and contracts (`arkiviz draft --show` prints it). Nothing else leaves
+  your machine or your CI.
+- Secrets are hidden before anything is sent: values of settings named like passwords, tokens and keys, passwords in
+  URLs, private keys, and tokens with a known shape. It catches the usual places, not every one: keep secrets out of git.
 - With Ollama or another local server, nothing leaves at all. Through Claude Code, the call has no tools: it can't read
   or run anything on your machine.
 - API keys saved by `arkiviz setup` stay in a file only you can read. Pull requests from forks get no secrets and are

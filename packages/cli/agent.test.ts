@@ -7,10 +7,11 @@ import { join } from 'node:path';
 import type Anthropic from '@anthropic-ai/sdk';
 import { anthropic, openaiCompatible } from './agent/llm.ts';
 import type { Patch } from '@arkiviz/core';
-import { gate } from './agent/gate.ts';
-import { propose } from './agent/propose.ts';
+import { dependencies, deploymentShape, gate, parseDiff } from './agent/gate.ts';
+import { propose, redact } from './agent/propose.ts';
 import { readState, render } from './agent/comment.ts';
 import { runApply, runPropose, runSweep } from './agent/run.ts';
+import { missingLines } from './agent/draft.ts';
 
 Object.assign(process.env, { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' });
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8', stdio: 'pipe' }).trim();
@@ -332,4 +333,149 @@ test('Claude Code: found when logged in, called with no tools or settings, used 
   assert.equal(fromEnv({ ARKIVIZ_LLM_PROVIDER: 'claude-code', ANTHROPIC_API_KEY: 'sk-ant' }).name, 'Claude Code', 'the saved choice beats a key lying in the environment');
   assert.throws(() => fromEnv({ CLAUDE_CODE_OAUTH_TOKEN: 'tok' }), /arkiviz setup/, 'a subscription token is never picked up on its own: no subscription in CI');
   assert.equal(fromEnv({ ARKIVIZ_LLM_PROVIDER: 'anthropic', ANTHROPIC_API_KEY: 'sk-ant' }).name, 'claude-opus-5-5');
+});
+
+test('gate: paths with spaces, accents or quotes in them', () => {
+  const quoted = `diff --git "a/test/fixtures/caf\\303\\251.txt" "b/test/fixtures/caf\\303\\251.txt"\nnew file mode 100644\n--- /dev/null\n+++ "b/test/fixtures/caf\\303\\251.txt"\n@@ -0,0 +1 @@\n+hello\n`;
+  const plain = `diff --git a/docs/my notes.md b/docs/my notes.md\nnew file mode 100644\n--- /dev/null\n+++ b/docs/my notes.md\n@@ -0,0 +1 @@\n+hi\n`;
+  assert.deepEqual(parseDiff(quoted + plain).map((f) => f.path), ['test/fixtures/caf\\303\\251.txt', 'docs/my notes.md']);
+  assert.doesNotThrow(() => gate(quoted + plain, dirs));
+});
+
+test('gate, from real repos: version bumps, hidden folders, specs, whole manifests, more frameworks', () => {
+  const reasons = (d: string, read?: Parameters<typeof gate>[4]) => gate(d, dirs, {}, undefined, read).reasons;
+  // Image, runtime and provider bumps (Online Boutique, petclinic, Terraform) are not a change of shape; a new service is.
+  assert.deepEqual(reasons(diff('src/cart/Dockerfile', ['FROM node:24.4-alpine@sha256:0123456789abcdef0123'], ['FROM node:22.1-alpine@sha256:fedcba9876543210fedc'])), []);
+  assert.deepEqual(reasons(diff('terraform/providers.tf', ['      version = "7.46.1"'], ['      version = "7.45.0"'])), []);
+  assert.deepEqual(reasons(diff('docker-compose.yml', ['  redis:', '    image: redis:8'])), ['docker-compose.yml: deployment file changed']);
+  // Hidden folders are skipped like any other (eShop's .github/skills/*.md), and so are specs and e2e (Mastodon, Plausible).
+  assert.deepEqual(reasons(diff('.github/skills/aspire/notes.md', ['Set ASPIRE_DASHBOARD_URL first'])), []);
+  assert.deepEqual(reasons(diff('spec/requests/auth_spec.rb', ["  get '/auth/edit'"])), []);
+  assert.deepEqual(reasons(diff('e2e/package.json', ['    "@modelcontextprotocol/client": "^1.0.0",'])), []);
+  // Manifests read whole: dev dependencies, the repo's own packages and tool settings are not dependencies.
+  const before = '[package]\nname = "api"\n[dependencies]\nserde = "1"\n[dev-dependencies]\nserial_test = "3"\n';
+  const after = '[package]\nname = "api"\n[dependencies]\nserde = "1"\nlemmy_db = { path = "../db" }\nreqwest = { version = "0.12" }\n[dev-dependencies]\nserial_test = "3"\nmockito = "1"\n';
+  const read = (_p: string, side: 'before' | 'after') => (side === 'before' ? before : after);
+  assert.deepEqual(reasons(diff('crates/api/Cargo.toml', ['reqwest = { version = "0.12" }']), read), ['crates/api/Cargo.toml: adds dependency reqwest']);
+  assert.deepEqual([...dependencies('pyproject.toml', '[project]\nname = "app"\ndependencies = [\n  "fastapi[standard]>=0.115",\n  "SQLModel<1",\n]\n[tool.uv]\nrequired-version = ">=0.5"\n[tool.poetry.dependencies]\ncelery = "^5"\n[tool.poetry.group.dev.dependencies]\npytest = "^8"\n')], ['fastapi', 'sqlmodel', 'celery']);
+  assert.deepEqual([...dependencies('package.json', JSON.stringify({ dependencies: { pg: '^8', '@acme/core': 'workspace:*' }, devDependencies: { vitest: '^3' } }))], ['pg']);
+  assert.deepEqual([...dependencies('build.gradle', "implementation 'org.postgresql:postgresql:42'\ntestImplementation 'org.junit:junit:5'\n")], ['org.postgresql:postgresql']);
+  // Routes in ASP.NET, Laravel and Django.
+  assert.deepEqual(reasons(diff('src/Catalog.API/Apis/CatalogApi.cs', ['        api.MapGet("/items/{id:int}", GetItemById);'])), ['src/Catalog.API/Apis/CatalogApi.cs: serves a new route /items/{id:int}']);
+  assert.deepEqual(reasons(diff('Controllers/OrdersController.cs', ['    [HttpPost("cancel")]'])), ['Controllers/OrdersController.cs: serves a new route cancel']);
+  assert.deepEqual(reasons(diff('routes/api.php', ["Route::get('songs/{song}', SongController::class);"])), ['routes/api.php: serves a new route songs/{song}']);
+  assert.deepEqual(reasons(diff('shop/urls.py', ['    path("checkout/", views.checkout, name="checkout"),'])), ['shop/urls.py: serves a new route checkout/']);
+});
+
+test('gate: Dockerfile build steps, Maven test scope and the repo’s own packages are not architecture', () => {
+  const reasons = (d: string, rules = {}, read?: Parameters<typeof gate>[4]) => gate(d, dirs, rules, undefined, read).reasons;
+  assert.deepEqual(reasons(diff('docker/Dockerfile', ['RUN java -Djarmode=tools -jar app.jar extract --layers'], ['RUN java -Djarmode=layertools -jar app.jar extract'])), []);
+  assert.deepEqual(reasons(diff('api/Dockerfile', ['FROM python:3.13-slim'], ['FROM node:24-alpine'])), ['api/Dockerfile: deployment file changed'], 'a new base image is');
+  assert.deepEqual(reasons(diff('api/Dockerfile', ['EXPOSE 9090'])), ['api/Dockerfile: deployment file changed']);
+  const pom = (deps: string) => `<project><dependencies>${deps}</dependencies></project>`;
+  const dep = (id: string, scope = '') => `<dependency>\n  <artifactId>${id}</artifactId>\n  ${scope && `<scope>${scope}</scope>`}\n</dependency>`;
+  assert.deepEqual([...dependencies('pom.xml', pom(dep('spring-boot-starter-web') + dep('thymeleaf-test', 'test') + dep('lombok', 'provided') + dep('spring-boot-starter-webflux-test')))], ['spring-boot-starter-web']);
+  const read = (_p: string, side: 'before' | 'after') => (side === 'before' ? '{"dependencies":{}}' : '{"dependencies":{"@acme/db":"^1.0.0","pg":"^8"}}');
+  assert.deepEqual(reasons(diff('api/package.json', ['"pg": "^8"']), { own: new Set(['@acme/db']) }, read), ['api/package.json: adds dependency pg']);
+});
+
+test('gate: service addresses, events and the Aspire app host', () => {
+  const reasons = (d: string) => gate(d, dirs).reasons;
+  assert.deepEqual(reasons(diff('src/WebApp/Extensions.cs', ['builder.Services.AddHttpClient<CatalogService>(o => o.BaseAddress = new("https+http://catalog-api"));'])), ['src/WebApp/Extensions.cs: calls catalog-api']);
+  assert.deepEqual(reasons(diff('app/deepl.rb', ['  BASE = "https://api.deepl.com/v2"'])), ['app/deepl.rb: calls api.deepl.com']);
+  assert.deepEqual(reasons(diff('src/Footer.tsx', ['<a href="https://github.com/acme">', 'const svg = "http://www.w3.org/2000/svg";', '// see "http://localhost:3000"', 'fetchFrom("https://api.example.com")'])), [], 'links, namespaces, comments and examples are not');
+  assert.deepEqual(reasons(diff('src/Basket.API/Extensions.cs', ['builder.AddRabbitMqEventBus("eventbus").AddSubscription<OrderStartedIntegrationEvent, OrderStartedHandler>();'])), ['src/Basket.API/Extensions.cs: consumes OrderStartedIntegrationEvent']);
+  assert.deepEqual(reasons(diff('app/lib/feed.rb', ["redis.publish(\"timeline:#{account.id}\", payload)"])), ['app/lib/feed.rb: publishes timeline:']);
+  assert.deepEqual(reasons(diff('src/Listener.java', ['@KafkaListener(topics = "orders")'])), ['src/Listener.java: consumes orders']);
+  assert.deepEqual(reasons(diff('src/eShop.AppHost/Program.cs', ['builder.AddProject<Projects.Basket_API>("basket-api").WithReference(redis);'])), ['src/eShop.AppHost/Program.cs: deployment file changed']);
+});
+
+test('gate: a library its part already uses, in one more file, is not a change', () => {
+  const inPart = (lib: string, path: string) => lib === 'typeorm' && path.startsWith('server/');
+  const reasons = (d: string) => gate(d, dirs, {}, undefined, undefined, inPart).reasons;
+  assert.deepEqual(reasons(diff('server/src/users.ts', ["import { Repository } from 'typeorm';"])), []);
+  assert.deepEqual(reasons(diff('server/src/old.ts', [], ["import { Repository } from 'typeorm';"])), [], 'other files still use it');
+  assert.deepEqual(reasons(diff('worker/src/jobs.ts', ["import { Repository } from 'typeorm';"])), ['worker/src/jobs.ts: starts using typeorm'], 'a new part using it is');
+});
+
+test('redact: secret values go, the names and what points at them stay', () => {
+  const r = (t: string) => redact(t);
+  assert.equal(r('      - POSTGRES_PASSWORD=hunter2'), '      - POSTGRES_PASSWORD=***');
+  assert.equal(r('SECRET_KEY_BASE: abc123def'), 'SECRET_KEY_BASE: ***');
+  assert.equal(r('  - name: STRIPE_API_KEY\n    value: "sk_live_x"'), '  - name: STRIPE_API_KEY\n    value: ***');
+  assert.equal(r('spring.datasource.password=petclinic'), 'spring.datasource.password=***');
+  assert.equal(r('DATABASE_URL: postgres://app:s3cret@db:5432/app'), 'DATABASE_URL: postgres://***@db:5432/app');
+  assert.equal(r('const k = "AKIAABCDEFGHIJKLMNOP"'), 'const k = "***"');
+  assert.equal(r('-----BEGIN RSA PRIVATE KEY-----\nMIIE\n-----END RSA PRIVATE KEY-----'), '-----PRIVATE KEY (hidden)-----');
+  for (const kept of ['POSTGRES_PASSWORD: ${DB_PASSWORD}', 'API_KEY: {{ .Values.apiKey }}', 'inputTokens: Int', 'tokenCount: Int', 'ACCESS_TOKEN_EXPIRES_IN: 7d', 'PORT: 8080', 'name: STRIPE_API_KEY', 'secretKeyRef:'])
+    assert.equal(r(kept), kept, kept);
+});
+
+test('gate: publishers, discovery addresses, manifests folders, and the setup lines of a deployment file', () => {
+  const reasons = (d: string) => gate(d, dirs).reasons;
+  assert.deepEqual(reasons(diff('src/Ordering/Handler.cs', ['await svc.AddAndSaveEventAsync(new OrderStartedIntegrationEvent(userId));'])), ['src/Ordering/Handler.cs: publishes OrderStartedIntegrationEvent']);
+  assert.deepEqual(reasons(diff('src/Billing/Pay.cs', ['await bus.Publish<PaymentAccepted>(msg);'])), ['src/Billing/Pay.cs: publishes PaymentAccepted']);
+  assert.deepEqual(reasons(diff('gateway/src/main/resources/application.yml', ['          uri: lb://vets-service'])), ['gateway/src/main/resources/application.yml: calls vets-service']);
+  assert.deepEqual(reasons(diff('kubernetes-manifests/frontend.yaml', ['  - name: CART_SERVICE_ADDR'])), ['kubernetes-manifests/frontend.yaml: deployment file changed']);
+  assert.equal(deploymentShape('api/Dockerfile', 'FROM node:24\nRUN npm ci\nCOPY . .\nEXPOSE 8080\nCMD ["node", "main.js"]'), 'FROM node:24\nEXPOSE 8080\nCMD ["node", "main.js"]');
+  const k8s = ['kind: Deployment', 'spec:', '  template:', '      containers:', '        - name: server', '          image: frontend', '          resources:', '            limits:', '              cpu: 200m', '          env:', '            - name: CART_SERVICE_ADDR', '              value: "cartservice:7070"', '          readinessProbe:', '            initialDelaySeconds: 10', '{{- if .Values.x }}'];
+  assert.equal(deploymentShape('k8s/frontend.yaml', k8s.join('\n')), ['kind: Deployment', 'spec:', '  template:', '        - name: server', '          image: frontend', '          env:', '            - name: CART_SERVICE_ADDR', '              value: "cartservice:7070"'].join('\n'));
+});
+
+test('gate: tuning env vars, tooling dependencies and hosting settings are not architecture', () => {
+  const reasons = (d: string, read?: Parameters<typeof gate>[4]) => gate(d, dirs, {}, undefined, read).reasons;
+  assert.deepEqual(reasons(diff('docker-compose.yml', [], ['      - JAVA_OPTS=-XX:+UseContainerSupport'])), []);
+  assert.deepEqual(reasons(diff('k8s/api.yaml', ['            - name: LOG_LEVEL', '              value: debug'])), []);
+  assert.deepEqual(reasons(diff('docker-compose.yml', ['      - PAYMENTS_URL=http://payments:8080'])), ['docker-compose.yml: deployment file changed']);
+  assert.deepEqual(reasons(diff('vercel.json', ['{ "source": "/old", "destination": "/new" }'])), []);
+  const read = (_p: string, side: 'before' | 'after') => (side === 'before' ? '[project]\ndependencies = []' : '[project]\ndependencies = ["opentelemetry-instrumentation-celery>=0.5", "types-requests", "stripe>=9"]');
+  assert.deepEqual(reasons(diff('pyproject.toml', ['  "stripe>=9",']), read), ['pyproject.toml: adds dependency stripe']);
+});
+
+test('draft review: clues from the code with no line on the map', () => {
+  const yaml = [
+    'system: shop',
+    'containers:',
+    '  genai-service: { kind: service }',
+    '  vets-service: { kind: service }',
+    '  ordering-api: { kind: service }',
+    '  payment-processor: { kind: worker }',
+    '  eventbus: { kind: queue }',
+    'externals:',
+    '  stripe: {}',
+    'relations:',
+    '  - { from: eventbus, to: payment-processor, label: stock confirmed, kind: async }',
+    '  - { from: ordering-api, to: stripe, label: charge }',
+  ].join('\n');
+  assert.deepEqual(
+    missingLines([
+      'spring-petclinic-genai-service/src/VectorStore.java: calls vets-service',
+      'src/Ordering.API/Pay.cs: calls api.stripe.com',
+      'src/Ordering.API/Handler.cs: publishes OrderStartedIntegrationEvent',
+      'src/PaymentProcessor/Program.cs: consumes OrderStatusChangedToStockConfirmedIntegrationEvent',
+      'src/PaymentProcessor/Handler.cs: publishes OrderPaymentSucceededIntegrationEvent',
+      'lib/unknown/thing.ts: calls vets-service',
+      'src/Ordering.API/Api.cs: calls /api/orders',
+    ], yaml),
+    [
+      'genai-service → vets-service: spring-petclinic-genai-service/src/VectorStore.java calls vets-service',
+      'ordering-api → the queue: src/Ordering.API/Handler.cs publishes OrderStartedIntegrationEvent',
+      'payment-processor → the queue: src/PaymentProcessor/Handler.cs publishes OrderPaymentSucceededIntegrationEvent',
+    ],
+  );
+});
+
+test('propose: a map that misses clues gets the one retry with them; if that answer does not fit, the first map stays', async () => {
+  const dir = modelDir();
+  const g = { reasons: ['x'], diff: '' };
+  const review = (y: string) => (y.includes('pay with saved card') ? [] : ['api → wallet: src/pay.ts calls wallet']);
+  const partial: Patch = { summary: 'Wallet added.', ops: [wallet.ops[0]!] };
+  const a = fake([partial, wallet]);
+  const p = await propose(a.client, dir, g, { review });
+  assert.equal(p.calls, 2);
+  assert.match(a.sent[1].messages[2].content, /These clues from the code have no line[\s\S]*api → wallet/);
+  assert.ok(p.yaml.includes('pay with saved card'));
+  const b = fake([partial, { summary: 'broken', ops: [{ op: 'add_relation', from: 'nowhere', to: 'wallet', label: 'x' }] }]);
+  const q = await propose(b.client, dir, g, { review });
+  assert.equal(q.patch.summary, 'Wallet added.');
 });

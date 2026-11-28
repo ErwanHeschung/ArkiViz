@@ -52,12 +52,47 @@ export interface Proposal {
   usage: Usage;
 }
 
+/** A setting or variable whose value is a secret, by the words of its name: API_KEY, secretKeyBase, db.password; not inputTokens. */
+const SECRET_WORD = new Set(['password', 'passwd', 'passphrase', 'pass', 'pwd', 'secret', 'token', 'apikey', 'credential', 'credentials', 'salt']);
+/** Words that make a name about a secret, not the secret: TOKEN_EXPIRES_IN, tokenCount, passwordMinLength. */
+const ABOUT_A_SECRET = new Set(['count', 'lifetime', 'expires', 'expiry', 'ttl', 'length', 'min', 'max', 'limit', 'size', 'minutes', 'seconds', 'hours', 'days', 'type', 'field', 'policy', 'reset', 'header']);
+const KEY_OF = new Set(['api', 'private', 'access', 'signing', 'secret', 'encryption', 'master', 'client']);
+const secretName = (name: string) => {
+  const words = name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().split(/[^a-z0-9]+/);
+  if (words.some((w) => ABOUT_A_SECRET.has(w))) return false;
+  return words.some((w, i) => SECRET_WORD.has(w) || (w === 'key' && KEY_OF.has(words[i - 1] ?? '')));
+};
+/** A value that only points at a secret elsewhere: `${DB_PASSWORD}`, `{{ .Values.x }}`, a secretKeyRef. */
+const REFERENCE = /^["']?(\$|\{\{|%\{|<%|secretKeyRef|valueFrom|env\(|os\.environ|process\.env|ENV\[|System\.getenv|null|~|""|''|$)/;
+
+/**
+ * What leaves the machine has its secrets replaced by ***: the values of settings named like secrets
+ * (`DB_PASSWORD: x`, `- name: API_TOKEN` then `value: x`, `SECRET_KEY=x`), passwords in URLs, private keys,
+ * and tokens with a known shape (AWS, OpenAI, GitHub, Slack, Google).
+ */
+export function redact(text: string): string {
+  let named = false; // the line before was `name: SOME_SECRET`: its `value:` comes next
+  return text
+    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)/g, '-----PRIVATE KEY (hidden)-----')
+    .replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s:@/'"]+:[^\s@/'"]+@/gi, '$1***@')
+    .replace(/\b(AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|xox[abpr]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35})\b/g, '***')
+    .split('\n')
+    .map((line) => {
+      const m = /^([+\- ]?\s*(?:-\s+)?["']?([A-Za-z_][\w.-]*)["']?\s*(?::|=|=>)\s*)(\S.*)$/.exec(line);
+      const wasNamed = named;
+      named = !!m && m[2] === 'name' && secretName(m[3]!.replace(/["']/g, ''));
+      if (!m || REFERENCE.test(m[3]!) || /^["']?\d+["']?[,;]?$/.test(m[3]!)) return line;
+      return (secretName(m[2]!) || (wasNamed && m[2] === 'value')) ? `${m[1]}***` : line;
+    })
+    .join('\n');
+}
+
 /** `tail` replaces the change part of the prompt: the first map (draft) describes the code as it is, not a diff. */
 export function prompt(modelYaml: string, gate: Pick<GateResult, 'reasons' | 'diff'>, tail?: string): Prompt {
   return {
     system: [SYSTEM, FORMAT],
     cached: `The model now:\n\n${modelYaml}`,
-    tail: tail ?? `Why this change looks structural:\n${gate.reasons.map((r) => `- ${r}`).join('\n')}\n\nThe diff:\n\n${gate.diff}`,
+    tail: redact(tail ?? `Why this change looks structural:\n${gate.reasons.map((r) => `- ${r}`).join('\n')}\n\nThe diff:\n\n${gate.diff}`),
   };
 }
 
@@ -91,20 +126,31 @@ export async function propose(
   llm: LLM,
   modelDir: string,
   gate: Pick<GateResult, 'reasons' | 'diff'>,
-  o: { yaml?: string; tail?: string } = {},
+  /** `review`: what the checked map still misses (clues from the code with no line); it gets the one retry too. */
+  o: { yaml?: string; tail?: string; review?: (yaml: string) => string[] } = {},
 ): Promise<Proposal> {
   const modelYaml = o.yaml ?? (await readFile(join(modelDir, 'model.yaml'), 'utf8'));
   const p = prompt(modelYaml, gate, o.tail);
   let usage = NONE;
   let retry: { answer: Answer; errors: string } | undefined;
+  let first: Proposal | undefined; // a map that fits but misses clues: kept if the retry's answer doesn't fit
   for (let calls = 1; ; calls++) {
     const answer = await llm.ask(p, retry);
     usage = sum(usage, answer.usage);
     const patch = answer.stop === 'done' ? answer.patch : usable(answer);
     const result = patch ? await check(modelDir, modelYaml, patch.ops) : { errors: ['the answer was not a patch in the requested JSON shape'] };
-    if ('yaml' in result) return { patch: patch!, yaml: result.yaml, alerts: result.alerts, calls, usage };
-    if (calls === 2) throw new Error(`the proposed patch doesn't fit the model:\n${result.errors.join('\n')}`);
-    retry = { answer, errors: result.errors.map((e) => `- ${e}`).join('\n') };
+    const missing = 'yaml' in result && calls === 1 ? (o.review?.(result.yaml) ?? []) : [];
+    if ('yaml' in result && !missing.length) return { patch: patch!, yaml: result.yaml, alerts: result.alerts, calls, usage };
+    if ('yaml' in result) first = { patch: patch!, yaml: result.yaml, alerts: result.alerts, calls, usage };
+    if ('errors' in result && first) return { ...first, calls, usage };
+    if ('errors' in result && calls === 2) throw new Error(`the proposed patch doesn't fit the model:\n${result.errors.join('\n')}`);
+    retry = {
+      answer,
+      errors:
+        'errors' in result
+          ? `That patch doesn't fit the model:\n${result.errors.map((e) => `- ${e}`).join('\n')}`
+          : `These clues from the code have no line on the map. Add each line, or leave a clue out only if the code shows it is wrong:\n${missing.map((e) => `- ${e}`).join('\n')}`,
+    };
   }
 }
 

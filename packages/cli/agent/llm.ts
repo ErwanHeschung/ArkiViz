@@ -38,7 +38,7 @@ export interface LLM {
   askLater?(p: Prompt, opts?: { waitMs?: number; pollMs?: number }): Promise<Answer>;
 }
 
-const retryText = (errors: string) => `That patch doesn't fit the model:\n${errors}\nReturn the corrected patch.`;
+const retryText = (errors: string) => `${errors}\nReturn the corrected patch, whole.`;
 
 /** Claude through the Anthropic SDK: server-side fallbacks, a cached prefix, and the Batch API (half price) for the sweep. */
 export function anthropic(client: Anthropic = new Anthropic(), model = 'claude-opus-5-5'): LLM {
@@ -147,7 +147,15 @@ const runClaude: RunClaude = (args, input) =>
     const { ANTHROPIC_API_KEY: _k, ANTHROPIC_AUTH_TOKEN: _t, ...env } = process.env;
     const child = execFile('claude', args, { cwd: tmpdir(), env, maxBuffer: 64 << 20, timeout: 10 * 60_000 }, (err, stdout, stderr) => {
       if (!err) return resolve(stdout);
-      const why = (err as NodeJS.ErrnoException).code === 'ENOENT' ? 'Claude Code is not installed (npm install -g @anthropic-ai/claude-code)' : (stderr || stdout || err.message).trim().slice(0, 400);
+      // A failed run still prints its JSON result: its text says why (a usage limit, a schema the answer missed).
+      let said: { result?: string; subtype?: string; errors?: unknown[] } = {};
+      try {
+        said = JSON.parse(stdout);
+      } catch {}
+      const why =
+        (err as NodeJS.ErrnoException).code === 'ENOENT'
+          ? 'Claude Code is not installed (npm install -g @anthropic-ai/claude-code)'
+          : (said.result || (said.errors?.length ? said.errors.map(String).join('; ') : said.subtype) || stderr || stdout || err.message).trim().slice(0, 400);
       reject(new Error(`claude -p failed: ${why}`));
     });
     child.stdin!.end(input);

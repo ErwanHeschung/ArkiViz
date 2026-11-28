@@ -19,8 +19,9 @@ import { configPath, detect, direct, readConfig, ready, setup, terminal, writeCo
 const USAGE = `arkiviz <command> <dir...>        (no command, in a terminal: a menu)
 
   init [dir]                set a code repo up: orphan arkiviz branch checked out in .arkiviz/
-  draft [dir] [--replace] [--dry-run]
+  draft [dir] [--replace] [--dry-run] [--show]
                             the first map, written by the AI from the committed code (one call, checked)
+    --show                  print exactly what would be sent, secrets hidden; no call
   check <dir...>            validate the model in each dir
   build <dir...> -o <out>   validate, then write the site (viewer + model.json) to <out>
     --branch <name>         the site for this branch: repos use arkiviz-on/<name> when they have it
@@ -63,7 +64,7 @@ A dir is a repo (model.yaml) or a workspace (arkiviz.yaml). A workspace lists it
 /** One line per command, for "you forgot something" errors. */
 const SYNOPSIS: Record<string, string> = {
   init: 'init [dir]',
-  draft: 'draft [dir] [--replace] [--dry-run]',
+  draft: 'draft [dir] [--replace] [--dry-run] [--show]',
   check: 'check <dir...>',
   build: 'build <dir...> -o <out> [--branch <name>]',
   dev: 'dev [dir...] [--compare <dir>]',
@@ -122,6 +123,7 @@ try {
       patch: { type: 'string' },
       since: { type: 'string' },
       'dry-run': { type: 'boolean', default: false },
+      show: { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
       key: { type: 'string' },
       model: { type: 'string' },
@@ -381,6 +383,12 @@ async function draft(dir: string) {
   const spin = human ? p.spinner() : undefined;
   spin?.start('Reading the code');
   try {
+    if (values.show) {
+      const d = await runDraft(dir, { replace: values.replace, dryRun: true });
+      spin?.stop(`What would be sent: ≈${d.tokens} tokens, from ${d.files} files. No call made.`);
+      console.log(d.text);
+      return;
+    }
     if (values['dry-run']) {
       const d = await runDraft(dir, { replace: values.replace, dryRun: true });
       spin?.stop(`Read ${d.files} files that matter for the map`);
