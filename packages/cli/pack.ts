@@ -18,6 +18,7 @@ rmSync(out, { recursive: true, force: true });
 cpSync(join(cli, 'dist'), join(out, 'dist'), { recursive: true });
 cpSync(join(root, 'packages/viewer/dist'), join(out, 'viewer/dist'), { recursive: true });
 cpSync(join(root, 'README.md'), join(out, 'README.md'));
+cpSync(join(root, 'LICENSE'), join(out, 'LICENSE'));
 
 const json = (f: string) => JSON.parse(readFileSync(join(root, f), 'utf8'));
 const { '@arkiviz/core': _, ...deps } = json('packages/cli/package.json').dependencies;
@@ -29,6 +30,7 @@ writeFileSync(
       version,
       description: 'Architecture maps for humans, kept current by agents',
       keywords: ['architecture', 'diagram', 'c4', 'documentation', 'agent'],
+      license: 'MIT',
       homepage: 'https://github.com/ErwanHeschung/ArkiViz#readme',
       repository: { type: 'git', url: 'git+https://github.com/ErwanHeschung/ArkiViz.git' },
       type: 'module',
