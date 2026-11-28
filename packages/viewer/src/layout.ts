@@ -12,6 +12,12 @@ export const PLATE_H = 56;
 export type Dir = 'RIGHT' | 'DOWN';
 type Point = { x: number; y: number };
 
+/** The line runs through its label, as the tracks draw it (elk reads this per label, not per graph). */
+const INLINE = { 'elk.edgeLabels.inline': 'true' };
+
+/** A label's box: its words, plus the pill's padding and room for the payload and step chips. */
+const labelBox = (text: string) => ({ width: text.length * 7 + 44, height: 22 });
+
 export interface Placed {
   dir: Dir;
   width: number;
@@ -51,6 +57,9 @@ async function run(v: View, size: (id: string) => { w: number; h: number }, dir:
       'elk.layered.spacing.edgeEdgeBetweenLayers': String(TILE / 2),
       'elk.layered.spacing.edgeNodeBetweenLayers': String(TILE / 2),
       'elk.layered.nodePlacement.strategy': 'BRANDES_KOEPF',
+      // Labels take part in the layout: the gap between two layers grows to fit the longest one.
+      'elk.edgeLabels.placement': 'CENTER',
+      'elk.spacing.edgeLabel': '4',
       'elk.padding': `[top=${TILE},left=${TILE},bottom=${TILE},right=${TILE}]`,
     },
     children: v.nodes.map((n) => {
@@ -59,7 +68,10 @@ async function run(v: View, size: (id: string) => { w: number; h: number }, dir:
       const fringe = n.role === 'child' ? undefined : !inbound.has(n.id) ? 'FIRST' : !outbound.has(n.id) ? 'LAST' : undefined;
       return { id: n.id, width: w, height: h, layoutOptions: fringe ? { 'elk.layered.layering.layerConstraint': fringe } : undefined };
     }),
-    edges: v.edges.map((e) => ({ id: edgeKey(e.from, e.to), sources: [e.from], targets: [e.to] })),
+    edges: v.edges.map((e) => {
+      const text = labelOf(e.labels, e.count);
+      return { id: edgeKey(e.from, e.to), sources: [e.from], targets: [e.to], labels: text ? [{ text, ...labelBox(text), layoutOptions: INLINE }] : [] };
+    }),
   };
 
   const out = await elk.layout(graph);
@@ -74,7 +86,9 @@ async function run(v: View, size: (id: string) => { w: number; h: number }, dir:
     const pts = [s.startPoint, ...(s.bendPoints ?? []), s.endPoint].map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) }));
     const clean = straighten(pts);
     const ve = v.edges.find((x) => edgeKey(x.from, x.to) === e.id)!;
-    edges.set(e.id, { points: clean, label: labelPoint(clean, labelOf(ve.labels, ve.count), [...nodes.values()]) });
+    const l = e.labels?.[0];
+    const label = l?.x !== undefined && l.y !== undefined ? { x: l.x + (l.width ?? 0) / 2, y: l.y + (l.height ?? 0) / 2 } : undefined;
+    edges.set(e.id, { points: clean, label: label ?? labelPoint(clean, labelOf(ve.labels, ve.count), [...nodes.values()]) });
   }
   return { dir, width: out.width ?? 0, height: out.height ?? 0, nodes, edges };
 }
@@ -95,7 +109,7 @@ type Box = { x: number; y: number; w: number; h: number };
 
 /** Labels ride the longest straight run, slid along it until they clear every plate. */
 function labelPoint(pts: Point[], text: string, plates: Box[]): Point {
-  const [lw, lh] = [text.length * 7 + 18, 22];
+  const { width: lw, height: lh } = labelBox(text);
   const clear = (p: Point) =>
     plates.every((n) => p.x + lw / 2 + 6 < n.x || p.x - lw / 2 - 6 > n.x + n.w || p.y + lh / 2 + 6 < n.y || p.y - lh / 2 - 6 > n.y + n.h);
   const runs = pts.slice(1).map((b, i) => [pts[i]!, b] as const).sort(([a1, b1], [a2, b2]) => Math.abs(b2.x - a2.x) + Math.abs(b2.y - a2.y) - Math.abs(b1.x - a1.x) - Math.abs(b1.y - a1.y));
