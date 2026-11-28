@@ -8,6 +8,7 @@ import { load, loadModelFile } from './load.ts';
 import { query } from './query.ts';
 import { init } from './init.ts';
 import { publish } from './publish.ts';
+import { runApply, runPropose, runSweep } from './agent/run.ts';
 
 const USAGE = `arkiviz <command> <dir...>
 
@@ -24,6 +25,16 @@ const USAGE = `arkiviz <command> <dir...>
     dependents <id>         everything that depends on it, with distance
     path <from> <to>        shortest chain of calls
     flow <id> [--pick k=v]  the steps of a flow (first branch unless picked)
+
+  propose [dir] --base <ref> [--head <ref>] [--pr <n>] [--preview <url>] [--dry-run]
+                            what a change does to the map: a free filter, then one Claude call when it's structural;
+                            with --pr (and GITHUB_REPOSITORY), keeps one comment on the pull request up to date
+  apply [dir] (--pr <n> | --patch <file>)
+                            after a merge: write the pull request's patch into .arkiviz/model.yaml (the caller commits)
+  sweep [dir] [--since <git date>] [--dry-run]
+                            nightly: what the branch changed since then that the map doesn't show
+  The agent uses Claude (ANTHROPIC_API_KEY) unless ARKIVIZ_LLM_URL names an OpenAI-compatible server
+  (ARKIVIZ_LLM_MODEL, ARKIVIZ_LLM_KEY, ARKIVIZ_LLM_PRICE="in,out" in $ per million tokens).
 
   --local <name>=<path>     use a local checkout for one of the workspace's repos (repeatable)
 
@@ -46,6 +57,13 @@ const { positionals, values } = parseArgs({
     site: { type: 'string' },
     default: { type: 'string' },
     remove: { type: 'boolean', default: false },
+    base: { type: 'string' },
+    head: { type: 'string' },
+    pr: { type: 'string' },
+    preview: { type: 'string' },
+    patch: { type: 'string' },
+    since: { type: 'string' },
+    'dry-run': { type: 'boolean', default: false },
   },
 });
 const local = Object.fromEntries(
@@ -60,14 +78,45 @@ const local = Object.fromEntries(
 );
 const [command, ...given] = positionals;
 // init and dev work on the current dir by default.
-const dirs = given.length || !['init', 'dev'].includes(command ?? '') ? given : ['.'];
+const AGENT = ['propose', 'apply', 'sweep'];
+const dirs = given.length || !['init', 'dev', ...AGENT].includes(command ?? '') ? given : ['.'];
 
-if (!command || !['init', 'check', 'build', 'dev', 'query', 'publish'].includes(command) || (dirs.length === 0 && command !== 'publish')) {
+if (!command || !['init', 'check', 'build', 'dev', 'query', 'publish', ...AGENT].includes(command) || (dirs.length === 0 && command !== 'publish')) {
   console.error(USAGE);
   process.exit(2);
 }
 
-if (command === 'init') {
+if (AGENT.includes(command)) {
+  const pr = values.pr ? Number(values.pr) : undefined;
+  const repo = process.env.GITHUB_REPOSITORY;
+  try {
+    if (command === 'propose') {
+      if (!values.base) {
+        console.error('propose [dir] --base <ref> [--head <ref>] [--pr <n>] [--preview <url>] [--dry-run]');
+        process.exit(2);
+      }
+      const out = await runPropose(dirs[0]!, { base: values.base, head: values.head, pr, repo, preview: values.preview, dryRun: values['dry-run'] });
+      if (values.json) console.log(JSON.stringify({ state: out.state, usage: out.proposal?.usage }, null, 2));
+      else console.log(out.text);
+      const u = out.proposal?.usage;
+      if (u) console.error(`${out.proposal!.calls} call(s) · ${u.input} in, ${u.output} out, ${u.cacheRead} from cache${u.dollars === undefined ? '' : ` · ≈ $${u.dollars.toFixed(3)}`}`);
+    } else if (command === 'apply') {
+      if (!pr && !values.patch) {
+        console.error('apply [dir] (--pr <n> | --patch <file>)');
+        process.exit(2);
+      }
+      const out = await runApply(dirs[0]!, { pr, repo, patchFile: values.patch, base: values.base });
+      console.log(values.json ? JSON.stringify(out) : out.summary);
+    } else {
+      const out = await runSweep(dirs[0]!, { since: values.since, dryRun: values['dry-run'] });
+      if (values.json) console.log(JSON.stringify(out));
+      else console.log(out.body ?? out.text);
+    }
+  } catch (e) {
+    console.error(`✘ ${(e as Error).message}`);
+    process.exit(1);
+  }
+} else if (command === 'init') {
   try {
     for (const line of init(dirs[0]!)) console.log(line);
   } catch (e) {

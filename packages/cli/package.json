@@ -2,6 +2,12 @@
   "name": "arkiviz",
   "private": true,
   "type": "module",
-  "bin": { "arkiviz": "main.ts" },
-  "dependencies": { "@arkiviz/core": "*", "yaml": "^2.9.1" }
+  "bin": {
+    "arkiviz": "main.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
+    "@arkiviz/core": "*",
+    "yaml": "^2.9.1"
+  }
 }

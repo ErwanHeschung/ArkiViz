@@ -1,0 +1,134 @@
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { parseDocument } from 'yaml';
+import { applyPatch, type Patch, type PatchOp } from '@arkiviz/core';
+import { load } from '../load.ts';
+import type { GateResult } from './gate.ts';
+import type { Answer, LLM, Prompt, Usage } from './llm.ts';
+
+const SYSTEM = `You keep an architecture map current. The map is a YAML model of one code repository (format below).
+You get the model as it stands and the parts of a code change that look structural.
+Return the patch that makes the model true after the change, as JSON: {"summary": string, "ops": [...]}.
+- add_element / update_element / remove_element: id is the ref relations use: a container ("api"), a component ("api.checkout"), or an external ("stripe", with external: true when adding). fields: name, desc, kind, tech, owner, tags.
+- add_relation / remove_relation: from and to are refs in this repo, or "repo:ref" for another repo's element. label says what travels, in a few words ("charge card", "payment.settled"). kind: async for events and queues.
+To change a relation, remove it and add the new one.
+
+Rules:
+- Only what the diff shows. No guesses about code you can't see, no renames for style, no edits to descriptions that are still true.
+- Only what the model doesn't already say. An empty ops list is a good answer when nothing on the map changes.
+- Keep the model's level of detail: a new library call inside an existing service is a relation, not a new component, unless the model already lists components at that depth.
+- New elements get a desc of one short line in plain words (what it does, for someone new to the team), and kind and tech when the diff shows them.
+- summary: one or two sentences for the pull request, what changes on the map and why. Plain words, no jargon the diff doesn't use.`;
+
+const FORMAT = `Model format (model.yaml):
+system: <name>            # this repo's system
+name, desc, owner, tags   # optional on the system and on every element
+containers:
+  <id>:
+    kind: person | ui | mobile | gateway | service | function | worker | database | cache | queue | storage
+    tech: <language, framework or product>
+    desc: <one line>
+    components:            # optional, inside a container
+      <id>: { desc: <one line> }
+externals:                 # systems outside the company
+  <id>: { desc: <one line> }
+relations:
+  - { from: <ref>, to: <ref>, label: <what travels>, kind: async }   # kind is optional, async for events
+Refs: "api" (container), "api.checkout" (component), "stripe" (external), "web:frontend.cart" (another repo).`;
+
+export interface Proposal {
+  patch: Patch;
+  /** The model.yaml text with the patch applied. */
+  yaml: string;
+  /** Flow steps the patch leaves without a relation: kept, and shown to people instead of blocking. */
+  alerts: string[];
+  calls: number;
+  usage: Usage;
+}
+
+export function prompt(modelYaml: string, gate: Pick<GateResult, 'reasons' | 'diff'>): Prompt {
+  return {
+    system: [SYSTEM, FORMAT],
+    cached: `The model now:\n\n${modelYaml}`,
+    tail: `Why this change looks structural:\n${gate.reasons.map((r) => `- ${r}`).join('\n')}\n\nThe diff:\n\n${gate.diff}`,
+  };
+}
+
+/** Rough size of a call before making it: ~4 characters a token. Dollars at Claude Opus 5.5's list price. */
+export function estimate(modelYaml: string, gate: Pick<GateResult, 'reasons' | 'diff'>): { tokens: number; dollars: number } {
+  const p = prompt(modelYaml, gate);
+  const tokens = Math.ceil((p.system.join('').length + p.cached.length + p.tail.length) / 4);
+  return { tokens, dollars: (tokens * 4 + 1500 * 20) / 1e6 };
+}
+
+const sum = (a: Usage, b: Usage): Usage => ({
+  input: a.input + b.input,
+  output: a.output + b.output,
+  cacheWrite: a.cacheWrite + b.cacheWrite,
+  cacheRead: a.cacheRead + b.cacheRead,
+  dollars: a.dollars === undefined || b.dollars === undefined ? undefined : a.dollars + b.dollars,
+});
+const NONE: Usage = { input: 0, output: 0, cacheWrite: 0, cacheRead: 0, dollars: 0 };
+
+function usable(a: Answer): Patch {
+  if (a.stop === 'refused') throw new Error('the model declined this diff');
+  if (a.stop === 'cut') throw new Error('the patch was cut off (output limit)');
+  return a.patch!;
+}
+
+/**
+ * One call; the result is applied and checked like `arkiviz check` would.
+ * A patch that doesn't apply or adds errors gets one retry with the errors; flow breaks are kept as alerts.
+ */
+export async function propose(llm: LLM, modelDir: string, gate: Pick<GateResult, 'reasons' | 'diff'>): Promise<Proposal> {
+  const modelYaml = await readFile(join(modelDir, 'model.yaml'), 'utf8');
+  const p = prompt(modelYaml, gate);
+  let usage = NONE;
+  let retry: { answer: Answer; errors: string } | undefined;
+  for (let calls = 1; ; calls++) {
+    const answer = await llm.ask(p, retry);
+    usage = sum(usage, answer.usage);
+    const patch = answer.stop === 'done' ? answer.patch : usable(answer);
+    const result = patch ? await check(modelDir, modelYaml, patch.ops) : { errors: ['the answer was not a patch in the requested JSON shape'] };
+    if ('yaml' in result) return { patch: patch!, yaml: result.yaml, alerts: result.alerts, calls, usage };
+    if (calls === 2) throw new Error(`the proposed patch doesn't fit the model:\n${result.errors.join('\n')}`);
+    retry = { answer, errors: result.errors.map((e) => `- ${e}`).join('\n') };
+  }
+}
+
+/** The nightly sweep's call: the provider's slower, cheaper path when it has one (Claude's Batch API), else a normal call. No retry. */
+export async function proposeLater(llm: LLM, modelDir: string, gate: Pick<GateResult, 'reasons' | 'diff'>, opts: { waitMs?: number; pollMs?: number } = {}): Promise<Proposal> {
+  if (!llm.askLater) return propose(llm, modelDir, gate);
+  const modelYaml = await readFile(join(modelDir, 'model.yaml'), 'utf8');
+  const answer = await llm.askLater(prompt(modelYaml, gate), opts);
+  const patch = usable(answer);
+  if (!patch) throw new Error('the answer was not a patch');
+  const result = await check(modelDir, modelYaml, patch.ops);
+  if ('errors' in result) throw new Error(`the proposed patch doesn't fit the model:\n${result.errors.join('\n')}`);
+  return { patch, yaml: result.yaml, alerts: result.alerts, calls: 1, usage: answer.usage };
+}
+
+/** Apply the ops to a copy of the model dir and load it: errors the patch adds, and flow steps it breaks. */
+export async function check(modelDir: string, modelYaml: string, ops: PatchOp[]): Promise<{ yaml: string; alerts: string[] } | { errors: string[] }> {
+  const doc = parseDocument(modelYaml);
+  try {
+    applyPatch(doc, ops);
+  } catch (e) {
+    return { errors: [(e as Error).message] };
+  }
+  const yaml = doc.toString();
+  const tmp = await mkdtemp(join(tmpdir(), 'arkiviz-check-'));
+  try {
+    await cp(modelDir, tmp, { recursive: true, filter: (src) => !src.endsWith('/.git') });
+    await writeFile(join(tmp, 'model.yaml'), yaml);
+    const said = (i: { scope: string; message: string }) => `${i.scope.replace(tmp, '.')}: ${i.message}`;
+    const before = new Set((await load([modelDir])).issues.map((i) => said({ ...i, scope: i.scope.replace(modelDir, tmp) })));
+    const added = (await load([tmp])).issues.filter((i) => i.severity === 'error' && !before.has(said(i)));
+    const isFlow = (i: { scope: string }) => i.scope.startsWith('flow ');
+    const errors = added.filter((i) => !isFlow(i)).map(said);
+    return errors.length ? { errors } : { yaml, alerts: added.filter(isFlow).map(said) };
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+}

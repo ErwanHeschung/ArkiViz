@@ -144,13 +144,15 @@ relations:
 - [x] `arkiviz publish` + `action/` (composite: build, then commit the branch's folder into `gh-pages` with retries; `remove` on branch delete), example workflows for the workspace (push, delete, `repository_dispatch`, nightly) and for member repos (dispatch on push to `arkiviz` / `arkiviz-on/**`). Tested locally against a bare remote; a real Pages run needs a sandbox repo.
 
 ### M5 — Agent loop (cost-optimized)
-- **Deterministic gate**, $0 for most PRs: imports, HTTP/queue/DB clients, dependency manifests, Docker/k8s/infra, URL env vars, top-level dirs added/removed. Globs overridable in the manifest.
-- **propose**: one `@anthropic-ai/sdk` call, `claude-opus-5-5`, effort `low`, structured output `PatchOp[]`, `fallbacks: "default"`. Prompt order for caching: system → schema → this repo's slice (`cache_control`) → relevant diff hunks last. Validate by applying + `validate`; one retry with the errors.
-- **PR comment**: one upserted comment (`<!-- arkiviz -->`) with summary, preview link, and the patch keyed by head SHA.
-- **Post-merge**: reuse the stored patch if the touched files didn't change since; otherwise recompute. Bot commits to the `arkiviz` branch.
-- **sweep**: nightly via the **Batch API** (−50%), only repos with commits since `lastSweptSha`; one PR per repo against its `arkiviz` branch; flow-break alerts.
-- **Bootstrap**: `skills/arkiviz-init` generates the first slice locally with Claude Code (human reviews), never from CI.
-- **Caps**: per-run token budget, monthly per-repo call cap in the manifest, Console spend limit.
+- [x] **Gate** (`cli/agent/gate.ts`), $0 for most PRs: dependencies added or removed in manifests (not version bumps), deployment files, imports of client libraries (HTTP/RPC, queues, databases, caches, storage, outside APIs) on one side of the diff only (not moved lines), endpoint settings (`*_URL`, `*_HOST`, brokers, buckets…), top-level folders added or removed. Tests, docs and lockfiles never count. `agent.structural` / `agent.ignore` globs in model.yaml.
+- [x] **propose**: through any model (`cli/agent/llm.ts`: Claude by default, or any OpenAI-compatible server with `ARKIVIZ_LLM_URL`); with Claude, one `client.beta.messages.parse` call, `claude-opus-5-5`, effort `low`, structured output `{summary, ops: PatchOp[]}` (`core/patch.ts`, applied with the `yaml` Document API so comments survive), `fallbacks: "default"`. Prompt: instructions → format → this repo's model (`cache_control`) → gate reasons + matched hunks (capped at 120k chars). The patch is applied to a copy and loaded like `check`: new errors get one retry with them; flow steps it breaks are kept and reported as alerts. `--dry-run` estimates the call.
+- [x] **PR comment**: one comment (`<!-- arkiviz -->`) upserted through `gh api`: summary, ops in words, flow alerts, preview link, why it was looked at, cost; hidden state = head sha, blob of each file the patch came from, the patch, calls so far. A push that leaves those blobs alone reuses the patch with no call.
+- [x] **apply** (after merge): reuses the stored patch when the files' blobs at the merge are the same and it still fits the model; otherwise gates and proposes again on `HEAD^1..HEAD`. The action commits it to `arkiviz` and pushes.
+- [x] **sweep**: nightly through the **Batch API** (half price, no fallbacks there), commits of the last 25 h (`--since`) instead of a stored `lastSweptSha` (a skipped night stays unswept), opens a pull request against `arkiviz` with alerts in its body.
+- [x] **Bootstrap**: `skills/arkiviz-init` (Claude Code, human reviews).
+- [x] **Caps**: per-run budget (diff capped, `max_tokens` 16k, at most 2 calls), `agent.monthlyCalls` counted from this month's ArkiViz comments, Console spend limit (set by you).
+- [x] `action/agent` (composite: `propose` | `apply` | `sweep`) + `action/examples/agent.yml`.
+- [ ] Real-API check on 5 recorded diffs (needs your OK to spend ≈ $0.50), and `cache_read_input_tokens > 0` on a second push. Note: a small repo's model is under the model's minimum cacheable prefix, so caching only starts paying on larger models; that's fine, those calls are cheap anyway.
 - Target: ≈ $0.10 per structural PR, ≈ $4–5/month for 200 PRs. Optional eval (recorded diffs → expected patches) to compare Opus-low with Haiku 5.5.
 
 ### Later, only on demand

@@ -4,7 +4,7 @@ Architecture maps for humans, kept up to date by agents.
 
 Zoom from landscape to components, step through real paths (payment, user journey), across many repos, one website per git branch.
 
-Status: M1–M4 of [`PLAN.md`](PLAN.md) done (viewer, flows and payloads, multi-repo workspace, branches and deploy); next is the agent loop.
+Status: M1–M5 of [`PLAN.md`](PLAN.md) built (viewer, flows and payloads, multi-repo workspace, branches and deploy, the agent that keeps maps current); the agent has not yet run against the real API.
 
 ## Try it
 
@@ -22,9 +22,12 @@ arkiviz dev <dir...> [--compare <dir>]   the viewer, reloading on save; --compar
 arkiviz build <dir...> -o out [--branch <name>]
 arkiviz publish <built> --site <dir> --branch <name>     add a branch to a multi-branch site (GitHub Pages)
 arkiviz query element|dependents|path|flow … [--json]    answers for people and agents
+arkiviz propose [dir] --base <ref> [--pr <n>] [--dry-run]   what a change does to the map (free filter, then one Claude call)
+arkiviz apply [dir] (--pr <n> | --patch <file>)          after a merge: write the change into .arkiviz/model.yaml
+arkiviz sweep [dir] [--since <date>] [--dry-run]         nightly drift check through the Batch API
   --local <repo>=<path>                  use a local checkout for one of the workspace's repos
 ```
 
 Models: a repo's [`model.yaml`](examples/shop/payments/model.yaml), a workspace's
 [`arkiviz.yaml`](examples/shop/workspace/arkiviz.yaml) with [`flows/`](examples/shop/workspace/flows) and
-[`repos/`](examples/shop/workspace/repos). Publishing per branch: [`action/`](action/README.md).
+[`repos/`](examples/shop/workspace/repos). Publishing per branch and the agent: [`action/`](action/README.md). First map of a repo: the [`arkiviz-init`](skills/arkiviz-init/SKILL.md) skill for Claude Code.

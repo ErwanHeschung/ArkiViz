@@ -1,0 +1,60 @@
+name: ArkiViz agent
+description: Keep a repo's architecture map current. propose comments on pull requests that change its shape; apply writes the merged change to the arkiviz branch; sweep opens a pull request for drift the others missed.
+inputs:
+  command:
+    description: propose | apply | sweep
+    required: true
+  anthropic-api-key:
+    description: For Claude (the default). Only spent when a change is structural; most pull requests never reach the model.
+    default: ""
+  llm-url:
+    description: Use another model instead, through an OpenAI-compatible server (e.g. https://api.openai.com/v1, https://api.mistral.ai/v1, http://my-ollama:11434/v1).
+    default: ""
+  llm-model:
+    description: The model's name on that server (required with llm-url; with Claude, overrides claude-opus-5-5).
+    default: ""
+  llm-key:
+    description: That server's API key, if it needs one.
+    default: ""
+  llm-price:
+    description: "That model's price in $ per million tokens, input,output (e.g. 2.5,10), to show costs."
+    default: ""
+  preview-url:
+    description: Where this branch's map is published, for the comment's link (e.g. https://acme.github.io/architecture/<branch>/).
+    default: ""
+  since:
+    description: sweep only, how far back to look (a git date).
+    default: 25 hours ago
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 26
+    - name: Install ArkiViz
+      shell: bash
+      run: cd "$GITHUB_ACTION_PATH/../.." && npm ci --no-audit --no-fund --omit=dev
+    - name: Check out the map (.arkiviz/)
+      shell: bash
+      env:
+        ARKIVIZ: ${{ github.action_path }}/../../packages/cli/main.ts
+      run: |
+        git fetch --quiet origin arkiviz:arkiviz
+        git worktree add --quiet .arkiviz arkiviz
+    - name: Run
+      shell: bash
+      env:
+        ARKIVIZ: ${{ github.action_path }}/../../packages/cli/main.ts
+        ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        ARKIVIZ_LLM_URL: ${{ inputs.llm-url }}
+        ARKIVIZ_LLM_MODEL: ${{ inputs.llm-model }}
+        ARKIVIZ_LLM_KEY: ${{ inputs.llm-key }}
+        ARKIVIZ_LLM_PRICE: ${{ inputs.llm-price }}
+        GH_TOKEN: ${{ github.token }}
+        COMMAND: ${{ inputs.command }}
+        PR: ${{ github.event.pull_request.number }}
+        BASE: ${{ github.event.pull_request.base.sha }}
+        HEAD: ${{ github.event.pull_request.head.sha }}
+        PREVIEW: ${{ inputs.preview-url }}
+        SINCE: ${{ inputs.since }}
+      run: bash "$GITHUB_ACTION_PATH/agent.sh"

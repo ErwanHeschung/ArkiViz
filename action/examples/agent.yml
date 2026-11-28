@@ -1,0 +1,56 @@
+# .github/workflows/arkiviz-agent.yml in a MEMBER (code) repo, on its default branch.
+# Needs: the map on the arkiviz branch (`arkiviz init`, or the arkiviz-init skill), and an ANTHROPIC_API_KEY secret.
+# Most pull requests stop at the free filter; a structural one costs about one Opus call at low effort.
+name: Architecture map
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+  schedule:
+    - cron: "41 2 * * *"                  # nightly sweep for drift the pull requests missed
+  workflow_dispatch:
+permissions:
+  contents: write                         # push the merged change to the arkiviz branch
+  pull-requests: write                    # the comment, and the sweep's pull request
+concurrency:
+  group: arkiviz-agent-${{ github.event.pull_request.number || 'sweep' }}
+jobs:
+  propose:
+    # Forks get no secrets: their pull requests are left to the sweep.
+    if: github.event_name == 'pull_request' && github.event.action != 'closed' && !github.event.pull_request.head.repo.fork
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: ErwanHeschung/ArkiViz/action/agent@main
+        with:
+          command: propose
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          preview-url: https://acme.github.io/architecture/   # your workspace's site; leave empty for no link
+  apply:
+    if: github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          fetch-depth: 2                  # the merge and its first parent: what the pull request brought
+      - uses: ErwanHeschung/ArkiViz/action/agent@main
+        with:
+          command: apply
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+      # A push made with the workflow token starts no other workflow: tell the workspace to rebuild here.
+      - name: Rebuild the site
+        if: vars.ARKIVIZ_WORKSPACE != ''
+        env:
+          GH_TOKEN: ${{ secrets.ARKIVIZ_DISPATCH_TOKEN }}
+        run: gh api "repos/${{ vars.ARKIVIZ_WORKSPACE }}/dispatches" -f event_type=arkiviz -f "client_payload[branch]="
+  sweep:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: ErwanHeschung/ArkiViz/action/agent@main
+        with:
+          command: sweep
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}

@@ -45,9 +45,20 @@ export const Relation = z.strictObject({
 });
 
 /** What one repo says about itself. */
+/** How the agent treats this repo's pull requests (see `arkiviz propose`). */
+export const AgentRules = z.strictObject({
+  /** Globs whose changes always count as structural. */
+  structural: z.array(z.string()).optional(),
+  /** Globs the filter never looks at. */
+  ignore: z.array(z.string()).optional(),
+  /** Claude calls allowed per calendar month for this repo's pull requests. */
+  monthlyCalls: z.number().int().nonnegative().optional(),
+});
+
 export const Slice = z.strictObject({
   system: Name,
   ...Meta,
+  agent: AgentRules.optional(),
   containers: z.record(Name, Container).optional(),
   externals: z.record(Name, Leaf).optional(),
   relations: z.array(Relation).optional(),
