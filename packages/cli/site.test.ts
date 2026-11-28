@@ -23,8 +23,8 @@ function codeRepo(name = 'payments'): string {
 
 test('init: orphan arkiviz branch in .arkiviz/, ignored by the code branch, loadable from the repo root', async () => {
   const repo = codeRepo();
-  const said = init(repo);
-  assert.match(said[0]!, /created the orphan arkiviz branch/);
+  const said = await init(repo);
+  assert.match(said.done[0]!, /created the orphan arkiviz branch/);
   assert.equal(git(join(repo, '.arkiviz'), 'branch', '--show-current'), 'arkiviz');
   assert.deepEqual(git(repo, 'ls-tree', '--name-only', 'arkiviz').split('\n'), ['model.yaml'], 'no code on the model branch');
   assert.equal(git(repo, 'branch', '--show-current'), 'main', 'the code checkout is untouched');
@@ -34,12 +34,24 @@ test('init: orphan arkiviz branch in .arkiviz/, ignored by the code branch, load
   const { graph, issues } = await load([repo]); // the repo root finds .arkiviz/model.yaml
   assert.deepEqual(issues, []);
   assert.equal(graph.elements.get('payments:api')?.kind, 'service');
-  assert.deepEqual(init(repo), [`already set up: the model is in ${join(repo, '.arkiviz')}`]);
+  assert.deepEqual((await init(repo)).done, [`already set up: the model is in ${join(repo, '.arkiviz')}`]);
+});
+
+test('init: guesses the owner from the remote, asks only for a new model, and survives an unreachable remote', async () => {
+  const repo = codeRepo();
+  git(repo, 'remote', 'add', 'origin', join(tmpdir(), 'nowhere', 'acme', 'payments.git'));
+  const guesses: unknown[] = [];
+  await init(repo, async (guess) => (guesses.push(guess), { name: 'Payments API', owner: 'team-pay' }));
+  assert.deepEqual(guesses, [{ name: 'payments', owner: 'acme' }]);
+  const model = readFileSync(join(repo, '.arkiviz', 'model.yaml'), 'utf8');
+  assert.match(model, /^system: payments-api$/m);
+  assert.match(model, /^owner: team-pay$/m);
+  await init(repo, async () => assert.fail('an existing model is not asked about'));
 });
 
 test("build for a branch: each repo's arkiviz-on/<branch> when it has one, arkiviz otherwise", async () => {
   const repo = codeRepo();
-  init(repo);
+  await init(repo);
   const wt = join(repo, '.arkiviz');
   git(wt, 'switch', '-qc', 'arkiviz-on/feature/x');
   writeFileSync(join(wt, 'model.yaml'), 'system: payments\ncontainers:\n  api: { desc: Takes payments in two steps }\n');

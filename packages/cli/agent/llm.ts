@@ -3,6 +3,7 @@ import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
 import { Patch } from '@arkiviz/core';
+import { readConfig } from './setup.ts';
 
 /** What the agent asks: stable instructions, the repo's model (same on every call: cacheable), then this change. */
 export interface Prompt {
@@ -149,8 +150,12 @@ function parsePatch(text: string): Patch | null {
  * The provider from the environment. ARKIVIZ_LLM_URL set: an OpenAI-compatible server
  * (ARKIVIZ_LLM_MODEL, ARKIVIZ_LLM_KEY, ARKIVIZ_LLM_PRICE="in,out" $/M tokens). Otherwise Claude (ANTHROPIC_API_KEY or `ant auth login`).
  */
-export function fromEnv(env = process.env): LLM {
-  if (!env.ARKIVIZ_LLM_URL) return anthropic(undefined, env.ARKIVIZ_LLM_MODEL || undefined);
+/** The AI to use: the environment, else what `arkiviz setup` saved. */
+export function fromEnv(env: Record<string, string | undefined> = { ...readConfig(), ...process.env }): LLM {
+  if (!env.ARKIVIZ_LLM_URL) {
+    if (!env.ANTHROPIC_API_KEY && !env.ANTHROPIC_AUTH_TOKEN) throw new Error('no AI set up: run arkiviz setup, or set ANTHROPIC_API_KEY (or ARKIVIZ_LLM_URL for another AI)');
+    return anthropic(new Anthropic({ apiKey: env.ANTHROPIC_API_KEY }), env.ARKIVIZ_LLM_MODEL || undefined);
+  }
   if (!env.ARKIVIZ_LLM_MODEL) throw new Error('ARKIVIZ_LLM_URL is set: name the model in ARKIVIZ_LLM_MODEL');
   const price = env.ARKIVIZ_LLM_PRICE?.split(',').map(Number);
   return openaiCompatible({

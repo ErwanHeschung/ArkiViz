@@ -226,3 +226,73 @@ test('runPropose: a contract the model points at needs no call; a ref it breaks 
   assert.equal(broken.state!.alerts.length, 1);
   assert.match(broken.state!.alerts[0]!, /payload of api\.checkout -> stripe request/);
 });
+
+test('setup: saves the chosen AI; fromEnv reads it, and the environment wins', async () => {
+  const { setup, writeConfig, readConfig } = await import('./agent/setup.ts');
+  const { fromEnv } = await import('./agent/llm.ts');
+  // Answers in order; a text question left empty takes its initial value, as on the terminal.
+  const ui = (...a: string[]) => ({
+    choose: async (_m: string, _o: unknown, initial: string) => a.shift() || initial,
+    text: async (_m: string, o: { initial?: string } = {}) => a.shift() || o.initial || '',
+    secret: async () => a.shift() ?? '',
+  });
+  const claude = await setup(ui('', '', 'sk-ant-test'));
+  assert.deepEqual(claude, { ANTHROPIC_API_KEY: 'sk-ant-test' });
+  assert.equal(fromEnv(claude).name, 'claude-opus-5-5');
+  assert.throws(() => fromEnv({}), /arkiviz setup/);
+  assert.deepEqual(await setup(ui('', '', ''), claude), claude, 'Enter keeps the saved key');
+
+  const other = await setup(ui('other', 'http://localhost:11434/v1', 'qwen3', '', '0.1, 0.4'), claude);
+  assert.deepEqual(other, { ARKIVIZ_LLM_URL: 'http://localhost:11434/v1', ARKIVIZ_LLM_MODEL: 'qwen3', ARKIVIZ_LLM_PRICE: '0.1,0.4' }, 'the Claude key is not carried over');
+  assert.equal(fromEnv({ ...other, ARKIVIZ_LLM_MODEL: 'llama4' }).name, 'llama4', 'the environment wins');
+  assert.deepEqual(await setup(ui('', '', '', '', ''), other), other, 'Enter keeps every answer');
+
+  const { direct } = await import('./agent/setup.ts');
+  assert.deepEqual(direct({ key: 'sk-ant-2' }, other), { ANTHROPIC_API_KEY: 'sk-ant-2' }, 'a key without --url is a Claude key');
+  assert.deepEqual(direct({ model: 'llama4' }, other), { ...other, ARKIVIZ_LLM_MODEL: 'llama4' }, '--model alone keeps the saved server');
+  assert.deepEqual(direct({ key: 'sk-ant-2' }, claude), { ANTHROPIC_API_KEY: 'sk-ant-2' });
+  assert.deepEqual(direct({ model: 'claude-sonnet-5-5' }, claude), { ARKIVIZ_LLM_MODEL: 'claude-sonnet-5-5', ANTHROPIC_API_KEY: 'sk-ant-test' }, 'the saved key stays');
+  assert.deepEqual(direct({ url: 'https://api.openai.com/v1', model: 'gpt-5', key: 'sk-o' }, claude), { ARKIVIZ_LLM_URL: 'https://api.openai.com/v1', ARKIVIZ_LLM_MODEL: 'gpt-5', ARKIVIZ_LLM_KEY: 'sk-o' });
+  assert.throws(() => direct({ url: 'https://x/v1' }), /--model/);
+  assert.throws(() => direct({ url: 'ftp://x' , model: 'm' }), /http/);
+  assert.throws(() => direct({ price: '1,2' }), /--url/);
+
+  const path = join(mkdtempSync(join(tmpdir(), 'arkiviz-config-')), 'arkiviz', 'config.json');
+  writeConfig(other, path);
+  assert.deepEqual(readConfig(path), other);
+  assert.equal((await import('node:fs')).statSync(path).mode & 0o777, 0o600);
+});
+
+test('setup: finds the AI this computer already has, sending no key anywhere', async () => {
+  const { detect, ready, setup } = await import('./agent/setup.ts');
+  const asked: string[] = [];
+  const ollama = (async (url: string) => {
+    asked.push(url);
+    return new Response(JSON.stringify({ models: [{ name: 'qwen3' }] }));
+  }) as typeof fetch;
+  const found = await detect({ ANTHROPIC_API_KEY: 'sk-ant-env', OPENAI_API_KEY: 'sk-o' }, ollama);
+  assert.deepEqual(asked, ['http://localhost:11434/api/tags'], 'only Ollama on this computer is asked');
+  assert.deepEqual(found.map((f) => [f.label, ready(f)]), [['Claude', true], ['OpenAI', false], ['Ollama · qwen3', true]]);
+  assert.deepEqual(found[2]!.config, { ARKIVIZ_LLM_URL: 'http://localhost:11434/v1', ARKIVIZ_LLM_MODEL: 'qwen3' });
+
+  const none = await detect({}, (async () => { throw new Error('refused'); }) as typeof fetch);
+  assert.deepEqual(none, [], 'no keys, no Ollama');
+
+  const ui = (...a: string[]) => ({
+    choose: async (_m: string, _o: unknown, initial: string) => a.shift() || initial,
+    text: async () => a.shift() ?? '',
+    secret: async () => a.shift() ?? '',
+  });
+  assert.deepEqual(await setup(ui(''), {}, found), { ANTHROPIC_API_KEY: 'sk-ant-env' }, 'one Enter: the found Claude key');
+  assert.deepEqual(await setup(ui('found:1', 'gpt-5'), {}, found), { ARKIVIZ_LLM_URL: 'https://api.openai.com/v1', ARKIVIZ_LLM_KEY: 'sk-o', ARKIVIZ_LLM_MODEL: 'gpt-5' }, 'a found key without a model asks only the model');
+});
+
+test('setup: the Claude key can only be skipped when a saved or environment key stands behind it', async () => {
+  const { setup } = await import('./agent/setup.ts');
+  const skippable: boolean[] = [];
+  const ui = { choose: async (_m: string, _o: unknown, i: string) => i, text: async (_m: string, o: { initial?: string } = {}) => o.initial ?? '', secret: async (_m: string, optional: boolean) => (skippable.push(optional), optional ? '' : 'sk-typed') };
+  assert.deepEqual(await setup(ui), { ANTHROPIC_API_KEY: 'sk-typed' }, 'nothing to fall back on: asked until given');
+  await setup(ui, { ANTHROPIC_API_KEY: 'sk-saved' });
+  await setup(ui, {}, [{ label: 'Claude', hint: '', config: { ANTHROPIC_API_KEY: 'sk-env' } }]);
+  assert.deepEqual(skippable, [false, true], 'a found key is picked from the menu: no key question at all');
+});

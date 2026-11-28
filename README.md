@@ -21,6 +21,7 @@ feature flags, an LLM assistant) from its code, with the gRPC payloads from `dem
 ## Commands
 
 ```
+arkiviz                                  in a terminal: a menu of what you can do
 arkiviz init [dir]                       set a code repo up: its model on the orphan arkiviz branch, in .arkiviz/
 arkiviz check <dir...>                   validate (a repo's model.yaml, or a workspace's arkiviz.yaml and its repos)
 arkiviz dev <dir...> [--compare <dir>]   the viewer, reloading on save; --compare shows what changed against <dir>
@@ -30,6 +31,7 @@ arkiviz query element|dependents|path|flow … [--json]    answers for people an
 arkiviz propose [dir] --base <ref> [--pr <n>] [--dry-run]   what a change does to the map (free filter, then one Claude call)
 arkiviz apply [dir] (--pr <n> | --patch <file>)          after a merge: write the change into .arkiviz/model.yaml
 arkiviz sweep [dir] [--since <date>] [--dry-run]         nightly drift check through the Batch API
+arkiviz setup                            choose the agent's AI once (Claude or any OpenAI-compatible API), saved for next time
   --local <repo>=<path>                  use a local checkout for one of the workspace's repos
 ```
 

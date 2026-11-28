@@ -64,7 +64,14 @@ export interface ProposeOptions {
 }
 
 /** What a pull request changes on the map: free filter first, then at most one call (and one retry). */
-export async function runPropose(dir: string, o: ProposeOptions): Promise<{ state?: State; text: string; proposal?: Proposal }> {
+/** A dry run's findings: why the change looks structural, and what the call would cost. */
+export interface Dry {
+  reasons: string[];
+  tokens: number;
+  dollars: number;
+}
+
+export async function runPropose(dir: string, o: ProposeOptions): Promise<{ state?: State; text: string; proposal?: Proposal; dry?: Dry }> {
   const r = await repo(dir);
   const head = o.head ?? 'HEAD';
   const sha = git(r.root, ['rev-parse', head]);
@@ -93,7 +100,10 @@ export async function runPropose(dir: string, o: ProposeOptions): Promise<{ stat
   }
   if (o.dryRun) {
     const e = estimate(await readFile(join(r.model, 'model.yaml'), 'utf8'), g);
-    return { text: `Structural:\n${g.reasons.map((x) => `  ${x}`).join('\n')}\nWould send ≈${e.tokens} tokens (≈ $${e.dollars.toFixed(3)} uncached with Claude Opus 5.5). Dry run: no call made.` };
+    return {
+      text: `Structural:\n${g.reasons.map((x) => `  ${x}`).join('\n')}\nWould send ≈${e.tokens} tokens (≈ $${e.dollars.toFixed(3)} uncached with Claude Opus 5.5). Dry run: no call made.`,
+      dry: { reasons: g.reasons, ...e },
+    };
   }
   if (gh && r.rules.monthlyCalls !== undefined) {
     const used = callsThisMonth(gh.repo);
@@ -139,7 +149,7 @@ export async function runApply(dir: string, o: { pr?: number; repo?: string; pat
 export async function runSweep(
   dir: string,
   o: { since?: string; dryRun?: boolean; llm?: LLM; waitMs?: number; pollMs?: number },
-): Promise<{ changed: boolean; text: string; body?: string }> {
+): Promise<{ changed: boolean; text: string; body?: string; dry?: Dry }> {
   const r = await repo(dir);
   // ponytail: a time window, not a stored last-swept commit; a skipped night stays unswept. Store the sha if runs get missed.
   const commits = git(r.root, ['log', `--since=${o.since ?? '25 hours ago'}`, '--format=%H', 'HEAD']).split('\n').filter(Boolean);
@@ -154,7 +164,11 @@ export async function runSweep(
   const file = join(r.model, 'model.yaml');
   if (o.dryRun) {
     const e = estimate(await readFile(file, 'utf8'), g);
-    return { changed: false, text: `Structural:\n${g.reasons.map((x) => `  ${x}`).join('\n')}\nWould send ≈${e.tokens} tokens (≈ $${(e.dollars / 2).toFixed(3)} through Claude's Batch API). Dry run: no call made.` };
+    return {
+      changed: false,
+      text: `Structural:\n${g.reasons.map((x) => `  ${x}`).join('\n')}\nWould send ≈${e.tokens} tokens (≈ $${(e.dollars / 2).toFixed(3)} through Claude's Batch API). Dry run: no call made.`,
+      dry: { reasons: g.reasons, tokens: e.tokens, dollars: e.dollars / 2 },
+    };
   }
   const p = await proposeLater(o.llm ?? fromEnv(), r.model, g, o);
   if (!p.patch.ops.length) return { changed: false, text: 'The map already says all of it.' };

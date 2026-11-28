@@ -8,6 +8,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
     "@arkiviz/core": "*",
+    "@clack/prompts": "^1.9.0",
     "yaml": "^2.9.1"
   }
 }
