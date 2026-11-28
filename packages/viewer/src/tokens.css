@@ -1,0 +1,150 @@
+@import '@fontsource-variable/archivo/wdth.css';
+
+/* Day: Domino tile panel. Night: enamel panel. The control desk stays dark in both. */
+:root {
+  color-scheme: light;
+  --panel: #e1e5e7;
+  --seam: #cfd5d8;
+  --seam-major: #c2c9cd;
+  --track: #1b201d;
+  --track-dim: #a4aba5;
+  --line: #7c868d;
+  --line-strong: #3e474d;
+  --ink: #1b201d;
+  --ink-2: #49514b;
+  --plate: #141816;
+  --plate-edge: #141816;
+  --plate-ink: #f1f3ef;
+  --plate-ink-2: #aab2ac;
+  --fringe: #f5f7f8;
+  --fringe-ink: #1b201d;
+  --hatch: #b8c0c4;
+  --schedule: #f5f7f8;
+  --schedule-rule: #d3d9dc;
+  --focus-ring: #1b201d;
+  --shadow: 0 1px 2px rgb(20 24 22 / 0.18), 0 6px 16px rgb(20 24 22 / 0.12);
+  --shadow-lift: 0 2px 4px rgb(20 24 22 / 0.2), 0 12px 28px rgb(20 24 22 / 0.18);
+
+  --surface: #ffffff;
+  --kind-strength: 100%;
+
+  /* kinds: one colour code each, used for outline and icon (all >= 4.5:1 on white) */
+  --kind-system: #3f4bb8;
+  --kind-person: #7a5230;
+  --kind-ui: #c2366f;
+  --kind-mobile: #9c2fa0;
+  --kind-gateway: #a14a12;
+  --kind-service: #1f66c4;
+  --kind-function: #087a99;
+  --kind-worker: #4f6b1a;
+  --kind-component: #35627a;
+  --kind-database: #0b7a5c;
+  --kind-cache: #a3352a;
+  --kind-queue: #7342c9;
+  --kind-storage: #876400;
+  --kind-external: #66707a;
+
+  /* the desk */
+  --desk: #232925;
+  --desk-raised: #2d3430;
+  --desk-rule: #3a423d;
+  --desk-ink: #e7ebe7;
+  --desk-ink-2: #a3ada6;
+
+  /* lamps: state, always paired with a shape or a word */
+  --lamp-route: #e39a0b;
+  --lamp-occupied: #d2392b;
+  --lamp-ok: #2e9e5b;
+  --lamp-white: #ffffff;
+  --lamp-off: #59625c;
+
+  --font: 'Archivo Variable', system-ui, sans-serif;
+  --mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, monospace;
+  --text-xs: 0.6875rem;
+  --text-sm: 0.75rem;
+  --text-md: 0.8125rem;
+  --text-lg: 0.9375rem;
+  --text-xl: 1.125rem;
+  --tile: 24px;
+  --desk-h: 56px;
+  --step: 60ms; /* one lamp step */
+  --swap: 160ms;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --panel: #1c2320;
+  --seam: #222a26;
+  --seam-major: #29322d;
+  --track: #c9d0ca;
+  --track-dim: #3f4943;
+  --line: #6f7b75;
+  --line-strong: #c9d0ca;
+  --ink: #dde3de;
+  --ink-2: #9aa49d;
+  --plate: #0b0e0d;
+  --plate-edge: #3a433e;
+  --plate-ink: #e8ece8;
+  --plate-ink-2: #98a29b;
+  --fringe: #232b27;
+  --fringe-ink: #c9d0ca;
+  --hatch: #36403a;
+  --schedule: #161b19;
+  --schedule-rule: #29322d;
+  --focus-ring: #e8ece8;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 20px rgb(0 0 0 / 0.35);
+  --shadow-lift: 0 2px 4px rgb(0 0 0 / 0.45), 0 14px 32px rgb(0 0 0 / 0.45);
+  --surface: #161b19;
+  --kind-strength: 60%; /* lift the codes so they read on the night panel */
+  --desk: #0f1311;
+  --desk-raised: #181e1b;
+  --desk-rule: #262e2a;
+}
+
+
+/* Each kind's colour code, for anything tagged with data-kind (plates, the key). */
+[data-kind='system'] { --k: var(--kind-system); }
+[data-kind='person'] { --k: var(--kind-person); }
+[data-kind='ui'] { --k: var(--kind-ui); }
+[data-kind='mobile'] { --k: var(--kind-mobile); }
+[data-kind='gateway'] { --k: var(--kind-gateway); }
+[data-kind='service'] { --k: var(--kind-service); }
+[data-kind='function'] { --k: var(--kind-function); }
+[data-kind='worker'] { --k: var(--kind-worker); }
+[data-kind='component'] { --k: var(--kind-component); }
+[data-kind='database'] { --k: var(--kind-database); }
+[data-kind='cache'] { --k: var(--kind-cache); }
+[data-kind='queue'] { --k: var(--kind-queue); }
+[data-kind='storage'] { --k: var(--kind-storage); }
+[data-kind='external'] { --k: var(--kind-external); }
+[data-kind='stub'] { --k: var(--kind-external); }
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body {
+  font-family: var(--font);
+  font-size: var(--text-md);
+  color: var(--ink);
+  background: var(--panel);
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+}
+button, input { font: inherit; color: inherit; }
+::selection { background: var(--lamp-route); color: #141816; }
+:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+input { caret-color: var(--lamp-route); }
+* { scrollbar-width: thin; scrollbar-color: var(--seam-major) transparent; }
+code, .mono { font-family: var(--mono); font-size: 0.92em; }
+
+/* descend / ascend: one panel swap, nothing else moves */
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: var(--swap); animation-timing-function: var(--ease); }
+:root[data-nav='in']::view-transition-new(root) { animation-name: swap-in; }
+:root[data-nav='out']::view-transition-new(root) { animation-name: swap-out; }
+@keyframes swap-in { from { opacity: 0; transform: scale(0.985); } }
+@keyframes swap-out { from { opacity: 0; transform: scale(1.015); } }
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --step: 0ms; --swap: 0ms; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}

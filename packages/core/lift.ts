@@ -1,4 +1,4 @@
-import { ancestry, children, type Graph } from './graph.ts';
+import { ancestry, children, overlaps, type Graph } from './graph.ts';
 
 export interface ViewNode {
   id: string;
@@ -41,7 +41,9 @@ export function view(g: Graph, focus: string | null): View {
   const nodes = new Map<string, ViewNode>(children(g, focus).map((e) => [e.id, { id: e.id, role: 'child' }]));
   const edges = new Map<string, ViewEdge>();
 
+  const touches = (id: string) => focus === null || overlaps(g, id, focus);
   for (const r of g.relations) {
+    if (!touches(r.from) && !touches(r.to)) continue; // two outsiders talking: not this view's business
     const from = project(g, focus, r.from);
     const to = project(g, focus, r.to);
     if (from === to) continue; // internal to one visible node

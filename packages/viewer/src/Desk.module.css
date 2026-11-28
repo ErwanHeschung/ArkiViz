@@ -1,0 +1,91 @@
+/* The control desk under the panel: switches, not a toolbar. */
+.desk {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: var(--desk-h);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 12px;
+  background: var(--desk);
+  border-top: 1px solid var(--desk-rule);
+  color: var(--desk-ink);
+  font-size: var(--text-md);
+}
+.group, .filters { display: flex; align-items: center; gap: 6px; min-width: 0; }
+
+.button, .icon, .status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--desk-rule);
+  border-radius: 3px;
+  background: var(--desk-raised);
+  color: var(--desk-ink);
+  font-weight: 520;
+  cursor: pointer;
+  transition: background-color 120ms var(--ease), border-color 120ms var(--ease);
+}
+.icon { width: 34px; padding: 0; justify-content: center; }
+.button:hover, .icon:hover, .status:hover { border-color: var(--desk-ink-2); }
+.button:active, .icon:active { background: var(--desk); }
+.button:disabled { opacity: 0.45; cursor: not-allowed; }
+.button[data-on] { border-color: var(--lamp-route); }
+.kbd { font-family: var(--font); font-size: var(--text-xs); color: var(--desk-ink-2); letter-spacing: 0.04em; }
+.count {
+  min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
+  display: inline-grid; place-items: center;
+  background: var(--lamp-route); color: #141816; font-size: var(--text-xs); font-weight: 700;
+}
+.link { border: 0; background: none; color: var(--desk-ink-2); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; padding: 0 6px; }
+.link:hover { color: var(--desk-ink); }
+
+.hint { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 10px; color: var(--desk-ink-2); font-size: var(--text-sm); white-space: nowrap; overflow: hidden; }
+.hint strong { color: var(--desk-ink); font-weight: 650; }
+.impactLamp { width: 9px; height: 9px; border-radius: 1px; background: var(--lamp-occupied); box-shadow: 0 0 8px var(--lamp-occupied); }
+
+.status { gap: 8px; font-weight: 500; }
+.statusLamp { width: 8px; height: 8px; border-radius: 50%; background: var(--lamp-ok); }
+.status[data-warn] .statusLamp { background: var(--lamp-route); border-radius: 1px; transform: rotate(45deg); }
+.meta { color: var(--desk-ink-2); }
+
+.pop {
+  margin: 0;
+  inset: auto;
+  position-area: top span-left;
+  position-try-fallbacks: flip-inline;
+  margin-bottom: 8px;
+  min-width: 240px;
+  max-width: 360px;
+  padding: 10px;
+  border: 1px solid var(--desk-rule);
+  border-radius: 4px;
+  background: var(--desk-raised);
+  color: var(--desk-ink);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+}
+.popTitle { margin: 2px 4px 8px; color: var(--desk-ink-2); font-size: var(--text-sm); }
+.popLine { margin: 4px; font-size: var(--text-sm); line-height: 1.45; }
+.popLine[data-warn]::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 8px; background: var(--lamp-route); transform: rotate(45deg); }
+.item {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 7px 8px; border: 0; border-radius: 2px; background: none; text-align: left; cursor: pointer;
+}
+.item:hover { background: var(--desk); }
+.item input { accent-color: var(--lamp-route); margin: 0; }
+
+@media (max-width: 760px) {
+  .desk { gap: 6px; padding: 0 8px; }
+  .meta, .kbd, .hint, .wide { display: none; }
+  .button, .status { padding: 0 10px; }
+}
+@media (max-width: 520px) {
+  .filters, .exportButton { display: none; }
+}
+/* Without anchor positioning, popovers sit above the desk's right end. */
+@supports not (position-area: top) {
+  .pop { position: fixed; inset: auto 12px calc(var(--desk-h) + 8px) auto; margin: 0; }
+}

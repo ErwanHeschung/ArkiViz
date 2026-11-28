@@ -1,0 +1,137 @@
+/* An element on the panel: its kind's shape, drawn in its kind's colour on the shared surface. */
+.plate {
+  --k-line: color-mix(in srgb, var(--k) var(--kind-strength), #fff);
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  color: var(--ink);
+  cursor: pointer;
+  transition: opacity 160ms var(--ease), transform 160ms var(--ease);
+  animation: plate-in 380ms var(--ease) backwards;
+  animation-delay: calc(var(--i, 0) * 45ms);
+}
+.plate > * { position: relative; }
+.plate:hover { transform: translateY(-2px); }
+.plate[data-dim] { opacity: 0.28; }
+@keyframes plate-in { from { opacity: 0; transform: translateY(8px) scale(0.96); } }
+
+
+/* The outline carries the kind's colour; the fill stays the surface every panel uses. */
+.shape {
+  position: absolute !important;
+  inset: 0;
+  overflow: visible;
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.08)) drop-shadow(0 4px 10px rgb(0 0 0 / 0.06));
+  transition: filter 160ms var(--ease);
+}
+.plate:hover .shape { filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.12)) drop-shadow(0 10px 20px rgb(0 0 0 / 0.14)); }
+.shape [data-part='body'] { fill: var(--surface); stroke: var(--k-line); stroke-width: 1.75; }
+.shape [data-part='body'][data-thick] { stroke-width: 3; }
+.shape [data-part='accent'] { fill: color-mix(in srgb, var(--k-line) 14%, var(--surface)); stroke: var(--k-line); stroke-width: 1.75; }
+.shape [data-part='dot'] { fill: var(--k-line); }
+.shape [data-part='line'] { fill: none; stroke: var(--k-line); stroke-width: 1; }
+
+/* Elsewhere: other systems, externals, repos not loaded. Dashed, no surface of its own. */
+.shape[data-dashed] { filter: none; }
+.shape[data-dashed] [data-part='body'] { fill: var(--fringe); stroke-dasharray: 5 4; stroke-width: 1.5; }
+.shape[data-dashed] [data-part='accent'] { stroke-dasharray: 5 4; }
+.plate[data-look='stub'] .shape [data-part='body'] { fill: var(--hatch); }
+
+/* Room for the parts of the shape that are not body. */
+.plate[data-shape='browser'] { padding-top: 14px; }
+.plate[data-shape='phone'] { padding-top: 8px; }
+.plate[data-shape='cylinder'] { padding-top: 16px; }
+.plate[data-shape='bucket'] { padding-top: 8px; padding-left: 16px; padding-right: 18px; }
+.plate[data-shape='pipe'] { padding-left: 18px; padding-right: 34px; }
+.plate[data-shape='hexagon'] { padding-left: 20px; padding-right: 20px; }
+.plate[data-shape='pill'] { padding-left: 14px; padding-right: 14px; }
+
+.chip {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--k-line) 13%, transparent);
+  color: var(--k-line);
+}
+
+.text { display: flex; flex-direction: column; gap: 5px; min-width: 0; flex: 1; }
+.name {
+  font-size: var(--text-lg);
+  font-weight: 650;
+  font-stretch: 80%;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.desc {
+  font-size: var(--text-md);
+  line-height: 17px;
+  color: var(--ink);
+  opacity: 0.86;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.sub {
+  font-size: var(--text-xs);
+  font-weight: 560;
+  font-stretch: 88%;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* Lamps: shape carries the state as much as colour does. */
+.lamp {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  opacity: 0.55;
+  transition: background-color var(--step) linear, border-color var(--step) linear, box-shadow var(--step) linear, opacity var(--step) linear;
+  transition-delay: inherit;
+}
+.plate[data-lamp='selected'] .shape [data-part='body'] { stroke-width: 3.5; stroke-dasharray: none; }
+.plate[data-lamp='selected'] .lamp { background: var(--k-line); border-color: var(--k-line); opacity: 1; }
+.plate[data-lamp='route'] .lamp { background: var(--lamp-route); border-color: var(--lamp-route); box-shadow: 0 0 8px var(--lamp-route); opacity: 1; }
+.plate[data-lamp='occupied'] .lamp { background: var(--lamp-occupied); border-color: var(--lamp-occupied); border-radius: 1px; box-shadow: 0 0 8px var(--lamp-occupied); opacity: 1; }
+
+.distance { position: absolute !important; top: -9px; right: 14px; padding: 2px 5px; border-radius: 3px; background: var(--lamp-occupied); color: #fff; font-size: var(--text-xs); font-weight: 700; letter-spacing: 0.04em; }
+
+/* Open: zoom into what is inside. Always visible, so nobody has to guess the double-click. */
+.open {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 13px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  color: inherit;
+  font-size: var(--text-sm);
+  font-weight: 650;
+  cursor: zoom-in;
+  transition: background-color 120ms var(--ease);
+}
+.open:hover { background: color-mix(in srgb, currentColor 24%, transparent); }
+
+.handle { opacity: 0; pointer-events: none; width: 1px; height: 1px; min-width: 0; min-height: 0; border: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .plate { animation: none; }
+  .plate:hover { transform: none; }
+}

@@ -1,20 +1,25 @@
 system: web
 name: Web storefront
+desc: Where customers browse and buy, on web and mobile
 owner: team-web
 tags: [customer-facing]
 containers:
   frontend:
     kind: ui
     tech: Next.js
-    desc: Customer storefront
+    desc: The shop customers see in their browser
     components:
-      catalog-page: { desc: Product listing and search }
-      cart: { desc: Cart and checkout button }
+      catalog-page: { desc: Lists and searches products }
+      cart: { desc: Holds the basket and starts payment }
   bff:
     kind: service
     tech: Node
-    desc: Backend-for-frontend, aggregates APIs
+    desc: Shapes backend data for the screens
+  app: { name: Mobile app, kind: mobile, tech: React Native, desc: The shop on iOS and Android }
+  gateway: { name: API gateway, kind: gateway, tech: Envoy, desc: Front door for the app that checks auth and rate limits }
 relations:
   - { from: frontend.catalog-page, to: bff, label: GET /products }
   - { from: frontend.cart, to: payments:api.checkout, label: POST /pay }
   - { from: bff, to: catalog:api, label: product queries }
+  - { from: app, to: gateway, label: HTTPS }
+  - { from: gateway, to: bff, label: /api }

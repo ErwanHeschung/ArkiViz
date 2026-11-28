@@ -1,0 +1,47 @@
+/* The key, top right of the panel: what the shapes and the lines mean on this level. */
+.legend {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px 14px;
+  max-width: calc(100% - 420px);
+  padding: 9px 14px;
+  border: 1px solid var(--schedule-rule);
+  border-radius: 6px;
+  background: var(--schedule);
+  box-shadow: var(--shadow);
+  font-size: var(--text-sm);
+  color: var(--ink);
+}
+.group { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0; padding: 0; list-style: none; }
+.group + .group { padding-left: 14px; border-left: 1px solid var(--schedule-rule); }
+.row { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+
+.swatch {
+  --k-line: color-mix(in srgb, var(--k) var(--kind-strength), #fff);
+  flex: none;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid var(--k-line);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--k-line) 13%, var(--surface));
+  color: var(--k-line);
+}
+[data-kind='external'] > .swatch, [data-kind='stub'] > .swatch { border-style: dashed; background: var(--fringe); }
+
+/* Mini lines, same strokes as Track.module.css. */
+.line { flex: none; overflow: visible; }
+.rail { fill: none; stroke: var(--line); stroke-width: 1.75; stroke-linecap: round; }
+.head { fill: var(--line); }
+.line[data-line='async'] .rail { stroke-dasharray: 6 5; }
+.line[data-line='route'] { --lit: var(--lamp-route); }
+.line[data-line='impact'] { --lit: var(--lamp-occupied); }
+.line[data-line='route'] .rail, .line[data-line='impact'] .rail { stroke: var(--lit); stroke-width: 3; }
+.line[data-line='route'] .head, .line[data-line='impact'] .head { fill: var(--lit); }

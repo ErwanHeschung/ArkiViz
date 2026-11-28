@@ -1,23 +1,30 @@
 system: payments
 name: Payments
+desc: Takes the money and keeps the books
 owner: team-payments
 tags: [critical]
 containers:
   api:
     kind: service
     tech: Go
-    desc: Handles payments
+    desc: Takes card payments and records them
     components:
-      checkout: { desc: Handles /pay }
-      fraud: { desc: Risk scoring }
-      ledger: { desc: Double-entry records }
-  db: { kind: database, tech: Postgres }
-  events: { kind: queue, tech: Kafka }
+      checkout: { desc: Runs a payment from start to finish }
+      fraud: { desc: Scores how risky a payment looks }
+      ledger: { desc: Records every money movement (double-entry) }
+  db: { kind: database, tech: Postgres, desc: Ledger and payment records }
+  events: { kind: queue, tech: Kafka, desc: Tells other teams a payment settled }
+  cache: { kind: cache, tech: Redis, desc: Recent risk scores }
+  reconciler: { kind: worker, tech: Go, desc: Nightly reconciliation with Stripe }
+  receipts: { kind: storage, tech: S3, desc: Receipt PDFs }
 externals:
-  stripe: { desc: Card processor }
+  stripe: { desc: Charges the card on our behalf }
 relations:
   - { from: api.checkout, to: api.fraud, label: score payment }
   - { from: api.checkout, to: stripe, label: charge card }
   - { from: api.checkout, to: api.ledger, label: writes entry }
   - { from: api.ledger, to: db, label: SQL }
   - { from: api.ledger, to: events, label: payment.settled, kind: async }
+  - { from: api.fraud, to: cache, label: risk scores }
+  - { from: reconciler, to: events, label: consumes payment.settled, kind: async }
+  - { from: reconciler, to: receipts, label: writes PDFs }

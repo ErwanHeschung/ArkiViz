@@ -1,0 +1,87 @@
+import { memo, type CSSProperties } from 'react';
+import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
+import { Maximize2 } from 'lucide-react';
+import { KIND, Outline } from './kinds.tsx';
+import type { Dir } from './layout.ts';
+import s from './Plate.module.css';
+
+export type Lamp = 'off' | 'selected' | 'route' | 'occupied';
+
+export type PlateData = {
+  name: string;
+  sub: string;
+  desc: string;
+  kind: string;
+  look: 'plate' | 'fringe' | 'stub' | 'frame';
+  dir: Dir;
+  fringe?: 'to' | 'from' | 'both';
+  inside: number;
+  lamp: Lamp;
+  distance?: number;
+  dim: boolean;
+  order: number;
+  w: number;
+  h: number;
+  open: () => void;
+};
+
+export type PlateNode = Node<PlateData, 'plate'>;
+
+const FRINGE = { to: 'To', from: 'From', both: 'To / from' };
+
+export const Plate = memo(function Plate({ data }: NodeProps<PlateNode>) {
+  const { look, lamp, kind } = data;
+  const Icon = (KIND[kind] ?? KIND.service!).icon;
+  const shape = (KIND[kind] ?? KIND.service!).shape;
+  return (
+    <div
+      className={s.plate}
+      data-look={look}
+      data-kind={kind}
+      data-shape={shape}
+      data-dir={data.dir}
+      data-lamp={lamp}
+      data-dim={data.dim || undefined}
+      style={{ width: data.w, height: data.h, '--i': data.order, transitionDelay: `calc(var(--step) * ${data.distance ?? 0})` } as CSSProperties}
+    >
+      <Handle type="target" position={data.dir === 'RIGHT' ? Position.Left : Position.Top} className={s.handle} isConnectable={false} />
+      <Outline kind={kind} w={data.w} h={data.h} className={s.shape} dashed={look !== 'plate'} />
+      <span className={s.chip} aria-hidden>
+        <Icon size={16} strokeWidth={2} />
+      </span>
+      <span className={s.text}>
+        <span className={s.name}>
+          {look === 'frame' ? 'Boundary of ' : data.fringe ? `${FRINGE[data.fringe]} ` : ''}
+          {data.name}
+        </span>
+        {data.desc && (
+          <span className={s.desc} title={data.desc}>
+            {data.desc}
+          </span>
+        )}
+        <span className={s.sub}>{data.sub}</span>
+      </span>
+      {lamp === 'occupied' && data.distance !== undefined && (
+        <span className={s.distance} title={`${data.distance} hop${data.distance > 1 ? 's' : ''} from the selection on this level`}>
+          D{data.distance}
+        </span>
+      )}
+      <span className={s.lamp} aria-hidden />
+      {data.inside > 0 && (
+        <button
+          className={`${s.open} nodrag`}
+          onClick={(e) => {
+            e.stopPropagation();
+            data.open();
+          }}
+          aria-label={`Open ${data.name}, ${data.inside} inside`}
+          title="Open"
+        >
+          <Maximize2 size={12} strokeWidth={2.25} aria-hidden />
+          {data.inside}
+        </button>
+      )}
+      <Handle type="source" position={data.dir === 'RIGHT' ? Position.Right : Position.Bottom} className={s.handle} isConnectable={false} />
+    </div>
+  );
+});

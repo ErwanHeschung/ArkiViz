@@ -1,0 +1,35 @@
+.app { position: fixed; inset: 0; overflow: hidden; background: var(--panel); }
+
+/* The box identifier plate doubles as the breadcrumb. */
+.crumbs { position: absolute; top: 12px; left: 12px; display: flex; gap: 6px; z-index: 4; }
+.up {
+  width: 36px; height: 36px; display: grid; place-items: center;
+  border: 1px solid var(--plate-edge); border-radius: 3px; background: var(--plate); color: var(--plate-ink); cursor: pointer;
+}
+.up:hover { color: var(--lamp-route); }
+.plate {
+  display: flex; align-items: center; list-style: none; margin: 0; height: 36px; padding: 0 6px;
+  border: 1px solid var(--plate-edge); border-radius: 3px; background: var(--plate); color: var(--plate-ink-2);
+  box-shadow: var(--shadow);
+  font-size: var(--text-sm); font-weight: 620; font-stretch: 78%; letter-spacing: 0.08em; text-transform: uppercase;
+}
+.plate li { display: flex; align-items: center; }
+.plate li + li::before { content: '/'; padding: 0 2px; color: var(--lamp-off); }
+.plate button, .plate span { padding: 6px 8px; border: 0; background: none; letter-spacing: inherit; text-transform: inherit; font-weight: inherit; }
+.plate button { color: var(--plate-ink-2); cursor: pointer; }
+.plate button:hover { color: var(--plate-ink); text-decoration: underline; text-underline-offset: 4px; }
+.plate [aria-current] { color: var(--plate-ink); }
+
+.empty {
+  position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%);
+  width: min(440px, calc(100% - 48px)); padding: 20px 22px;
+  border: 1.5px dashed var(--track); border-radius: 4px; background: var(--fringe); color: var(--ink);
+  line-height: 1.5; z-index: 3;
+}
+.empty p { margin: 0 0 8px; }
+.emptyTitle { font-weight: 660; font-stretch: 82%; letter-spacing: 0.05em; text-transform: uppercase; }
+.emptyAction { margin-top: 6px; height: 34px; padding: 0 12px; border: 1px solid var(--track); border-radius: 3px; background: none; cursor: pointer; font-weight: 560; }
+.emptyAction:hover { background: var(--panel); }
+
+.notice { max-width: 60ch; margin: 18vh auto; padding: 0 24px; line-height: 1.55; font-size: var(--text-lg); }
+.noticeTitle { font-size: 1.5rem; font-weight: 680; font-stretch: 82%; letter-spacing: 0.03em; text-transform: uppercase; margin: 0 0 12px; }

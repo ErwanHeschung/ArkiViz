@@ -1,18 +1,21 @@
 system: catalog
 name: Catalog
+desc: What we sell, at what price, and how many are left
 owner: team-catalog
 containers:
   api:
     kind: service
     tech: Python
-    desc: Products, prices, stock
+    desc: Serves products, prices and stock
     components:
-      products: { desc: Product CRUD }
-      stock: { desc: Stock levels }
-  search: { kind: database, tech: OpenSearch }
-  db: { kind: database, tech: Postgres }
+      products: { desc: Creates and edits products }
+      stock: { desc: Tracks how many are left after each sale }
+  search: { kind: database, tech: OpenSearch, desc: Full-text product search }
+  db: { kind: database, tech: Postgres, desc: Products and stock levels }
+  indexer: { kind: function, tech: Lambda, desc: Keeps search in step with products }
 relations:
-  - { from: api.products, to: search, label: index }
+  - { from: api.products, to: indexer, label: product.changed, kind: async }
+  - { from: indexer, to: search, label: index }
   - { from: api.products, to: db, label: SQL }
   - { from: api.stock, to: db, label: SQL }
   - { from: api.stock, to: payments:events, label: consumes payment.settled, kind: async }

@@ -66,7 +66,7 @@ name: Payments
 owner: team-payments
 containers:
   api:
-    kind: service            # service | database | queue | ui | job | ...
+    kind: service            # person | ui | mobile | gateway | service | function | worker | database | cache | queue | storage
     tech: Go
     components:
       checkout: { desc: Handles /pay }
@@ -82,10 +82,31 @@ relations:
 - **Ids** resolve inside the file's own scope. Other scopes use a prefix: `payments:api.checkout`. The workspace scope is `workspace` (actors, shared externals).
 - Relations are declared in the slice of the **caller**, at the most detailed level known.
 - Explicit `{ from, to }` objects only, no arrow-string shorthand.
+- **`desc` is the element's role in one line** ("Records every money movement"), written for a newcomer. The viewer prints it on the plate under the name; the status popover reports coverage ("23 of 25 describe their role"). The agent loop proposes a `desc` for every element it adds, and the bootstrap skill writes one for each.
 
 **Lifting (the core of zoom).** In a view focused on F, an endpoint inside F maps to its ancestor that is a direct child of F. An endpoint outside F maps to its ancestor that is a child of its lowest common ancestor with F, and is shown as a context node. Self-loops are dropped; duplicate edges merge, keeping count and labels.
 
-**Flows.** A step `a → b` is valid if and only if some relation connects them, in either direction (replies and consumed events travel back along the same relation), where each endpoint matches by ancestry: x is a or an ancestor or descendant of a, same for y and b. So flows can be written more or less detailed than the relations, but can't drift from reality. Steps are projected with the same lifting; consecutive steps that collapse inside one node render as an internal pulse. `branch:` blocks hold alternatives (success / declined / timeout).
+**Payloads.** A relation can say what travels on it: `request` / `response` for a call, `message` for an async event. Prefer a **ref** into a contract the repo already has (OpenAPI, AsyncAPI, JSON Schema, by file + JSON pointer), so the code stays the source of truth and agents never re-type fields. Inline fields are the fallback when no contract file exists.
+
+```yaml
+relations:
+  - from: api.checkout
+    to: stripe
+    label: charge card
+    payload:
+      request: contracts/stripe.yaml#/components/schemas/Charge
+      response: contracts/stripe.yaml#/components/schemas/ChargeResult
+  - from: api.ledger
+    to: events
+    label: payment.settled
+    kind: async
+    payload:
+      message: { paymentId: string, amount: integer, currency: string }
+```
+
+`build` resolves refs (with nested `$ref`s) and embeds the resolved schema in `model.json`, so the static site needs no access to the repo. `check` fails on a ref that doesn't resolve.
+
+ `a → b` is valid if and only if some relation connects them, in either direction (replies and consumed events travel back along the same relation), where each endpoint matches by ancestry: x is a or an ancestor or descendant of a, same for y and b. So flows can be written more or less detailed than the relations, but can't drift from reality. Steps are projected with the same lifting; consecutive steps that collapse inside one node render as an internal pulse. `branch:` blocks hold alternatives (success / declined / timeout).
 
 ## Milestones
 
@@ -95,17 +116,21 @@ relations:
 - [ ] Optional: `arkiviz.dev` domain, `arkiviz` npm placeholder.
 
 ### M1 — One repo + viewer
-1. [x] core: `schema`, `graph`, `lift`, `query` (dependents/impact), with tests.
-2. [x] cli: `arkiviz check <dir...>`, `arkiviz build <dir...> -o out/` (model.json). [ ] `arkiviz dev <dir...>` (live reload, lands with the viewer).
-3. **impeccable direction**: canvas, nodes by kind, edges, breadcrumb, details panel, search/filters, light/dark → approved comp + `DESIGN.md` + tokens.
-4. viewer: drill-down + breadcrumb, details panel (desc, owner, tech, repo link, related flows), ⌘K search, tag/owner filters, focus mode, impact view, SVG/PNG export.
-5. **impeccable finish review** against the comp.
+1. [x] core: `schema` (fixed kind set), `graph`, `lift`, `query` (dependents/impact), with tests.
+2. [x] cli: `arkiviz check <dir...>`, `arkiviz build <dir...> -o out/` (model.json + viewer), `arkiviz dev <dir...>` (Vite, reloads on model.yaml changes).
+3. [x] **impeccable direction**: started as a signal-box mimic, revised with the user into a schema look (kind shapes, colour on outlines, role lines, key for kinds and lines, motion). Contract in `packages/viewer/.impeccable/surfaces/index-html.md`, system in `packages/viewer/DESIGN.md`.
+4. [x] viewer: open/up with camera flights + breadcrumb, details panel (role, owner, tech, repo, dependents, calls), ⌘K find, tag/owner filters, hover/selection route lighting, impact view, SVG/PNG export, light/dark, phone. Layout runs in the browser (elk in a worker); precompute at build if big models get slow.
+5. [x] **impeccable finish review** and fixes.
 
 ### M2 — Flows
 - Flow schema with `branch:` blocks, validation, projection.
 - Flow player (impeccable): list, step ←/→, branch picker, active edge highlight at any zoom, step notes.
 - Path finder A→B, "flows through X".
 - `arkiviz query element|flow|dependents|path [--json]`, the future MCP surface.
+- **Payloads**: `payload` on relations (schema + ref resolution for OpenAPI / AsyncAPI / JSON Schema, inline fallback), embedded at build.
+  - Viewer (impeccable): lines that carry a payload show a `{ }` mark on their label. Clicking a line opens it in the details panel: from → to, then a collapsible field tree (name, type, required, enum, nested objects and arrays) and a link to the contract file. A lifted line lists each relation it merges.
+  - The flow player shows the payload of the current step.
+  - Agent loop: refs need no LLM to stay current; the gate only re-checks that they still resolve. Protobuf / Avro later, on demand.
 
 ### M3 — Multi-repo workspace
 - `arkiviz.yaml`: `repos: { name: { git, branch } | { path } }`, local overrides `--local payments=../payments`.
@@ -132,7 +157,7 @@ relations:
 MCP server wrapping `query` · in-browser editing · manual layout pins · auth for private sites · runtime traces (OpenTelemetry) for drift detection · Radix or similar if native primitives fall short · Playwright e2e after M2.
 
 ## Verification
-- `npm test`: lift (inside/outside focus, LCA context nodes, dedupe), validate (dangling ref, duplicate id, invalid flow step), flow projection, patch apply, gate rules.
+- `npm test`: lift (inside/outside focus, LCA context nodes, dedupe), validate (dangling ref, duplicate id, invalid flow step), flow projection, payload ref resolution (nested `$ref`, missing pointer), patch apply, gate rules.
 - `arkiviz check examples/shop/payments` passes; a broken ref gives a clear error and a non-zero exit.
 - `arkiviz dev examples/shop/payments`: drill down, breadcrumb back, focus, impact, search; M2: play *Card payment* at every zoom level.
 - impeccable finish review passes at M1 and M2.

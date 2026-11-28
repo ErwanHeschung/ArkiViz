@@ -1,0 +1,68 @@
+/* Relations: thin rounded lines; traffic runs along them in the direction of the call. */
+.track { transition: opacity 160ms var(--ease); }
+.track[data-dim] { opacity: 0.25; }
+
+.rail {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  transition: stroke var(--step) linear;
+  transition-delay: inherit;
+  animation: draw 520ms var(--ease) backwards;
+  animation-delay: 160ms;
+}
+@keyframes draw { from { stroke-dashoffset: 1; } }
+.track[data-async] .rail { stroke-dasharray: 6 5; animation: fade 400ms var(--ease) backwards 160ms; }
+@keyframes fade { from { opacity: 0; } }
+.head { fill: var(--line); transition: fill var(--step) linear; transition-delay: inherit; }
+
+/* Traffic: small dots running the way the call goes; events travel slower, further apart. */
+.flow {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  stroke-dasharray: 0.1 26;
+  opacity: 0.7;
+  animation: run 1.5s linear infinite;
+}
+.track[data-async] .flow { stroke-dasharray: 0.1 44; animation-duration: 2.6s; animation-name: run-async; }
+@keyframes run { to { stroke-dashoffset: -26.1; } }
+@keyframes run-async { to { stroke-dashoffset: -44.1; } }
+
+/* Lit: the route of the selection (amber) or what depends on it (red). Colour, weight and a soft glow. */
+.track[data-lamp] .rail { stroke-width: 3; filter: drop-shadow(0 0 4px color-mix(in srgb, var(--lit) 55%, transparent)); }
+.track[data-lamp='route'] { --lit: var(--lamp-route); }
+.track[data-lamp='occupied'] { --lit: var(--lamp-occupied); }
+.track[data-lamp] .rail { stroke: var(--lit); }
+.track[data-lamp] .head { fill: var(--lit); }
+.track[data-lamp] .flow { stroke: var(--surface); stroke-width: 2.5; opacity: 1; animation-duration: 0.9s; }
+
+/* Label: a small pill riding the line, same surface as the key and the schedule. */
+.label {
+  position: absolute;
+  pointer-events: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--schedule-rule);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  font-weight: 520;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  transition: opacity 160ms var(--ease), border-color var(--step) linear, color var(--step) linear;
+}
+.label[data-dim] { opacity: 0.25; }
+.label[data-lamp] { color: var(--ink); }
+.label[data-lamp='route'] { border-color: var(--lamp-route); }
+.label[data-lamp='occupied'] { border-color: var(--lamp-occupied); }
+
+@media (prefers-reduced-motion: reduce) {
+  .rail, .flow { animation: none; }
+  .flow { display: none; }
+}

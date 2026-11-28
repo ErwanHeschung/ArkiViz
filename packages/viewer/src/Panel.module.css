@@ -1,0 +1,30 @@
+.panel {
+  position: absolute;
+  inset: 0 0 var(--desk-h) 0;
+  background: var(--panel);
+}
+@media (min-width: 900px) {
+  .panel[data-schedule] { right: 384px; }
+}
+.panel :global(.react-flow__node) { border-radius: 3px; }
+.panel :global(.react-flow__node:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 4px; }
+.panel :global(.react-flow__pane) { cursor: default; }
+.panel :global(.react-flow__pane.dragging) { cursor: grabbing; }
+
+/* Zoom controls: bottom right of the panel, out of the way of the schedule. */
+.zoom {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--schedule-rule);
+  border-radius: 6px;
+  background: var(--schedule);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  z-index: 4;
+}
+.zoom button { width: 34px; height: 34px; display: grid; place-items: center; border: 0; background: none; cursor: pointer; color: var(--ink-2); }
+.zoom button + button { border-top: 1px solid var(--schedule-rule); }
+.zoom button:hover { color: var(--ink); background: var(--panel); }

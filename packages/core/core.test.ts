@@ -108,3 +108,18 @@ test('dependents walks callers transitively, skipping the target itself', () => 
     'web:frontend': 1, // calls the whole payments system, so it may hit db
   });
 });
+
+test('a zoomed view ignores relations between two outsiders', () => {
+  const catalog = Slice.parse({ system: 'catalog', containers: { api: {} }, relations: [{ from: 'api', to: 'web:frontend' }] });
+  const { graph } = buildGraph([payments, web, catalog]);
+  const v = view(graph, 'payments:api');
+  assert.equal(v.nodes.some((n) => n.id === 'catalog'), false);
+  assert.equal(edges(view(graph, null)).includes('catalog -> web'), true);
+});
+
+test('kind is one of the base set', () => {
+  assert.equal(Slice.safeParse({ system: 'x', containers: { db: { kind: 'database' } } }).success, true);
+  const bad = Slice.safeParse({ system: 'x', containers: { db: { kind: 'databse' } } });
+  assert.equal(bad.success, false);
+  assert.match(bad.error!.issues[0]!.message, /one of: person, ui/);
+});

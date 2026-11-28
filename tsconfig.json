@@ -9,8 +9,22 @@
     "verbatimModuleSyntax": true,
     "noUncheckedIndexedAccess": true,
     "skipLibCheck": true,
-    "types": ["node"]
+    "types": [
+      "node",
+      "vite/client"
+    ],
+    "jsx": "react-jsx",
+    "lib": [
+      "esnext",
+      "dom",
+      "dom.iterable"
+    ]
   },
-  "include": ["packages/*/**/*.ts"],
-  "exclude": ["**/node_modules"]
+  "include": [
+    "packages/*/**/*.ts",
+    "packages/*/**/*.tsx"
+  ],
+  "exclude": [
+    "**/node_modules"
+  ]
 }

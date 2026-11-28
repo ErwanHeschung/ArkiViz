@@ -1,4 +1,4 @@
-import type { Leaf, Slice } from './schema.ts';
+import type { Kind, Leaf, Slice } from './schema.ts';
 
 export type Level = 'system' | 'container' | 'component' | 'external';
 
@@ -11,7 +11,7 @@ export interface Element {
   desc?: string;
   tech?: string;
   owner?: string;
-  kind?: string;
+  kind?: Kind;
   tags: string[];
   stub?: true; // a system referenced but not loaded
 }
@@ -104,6 +104,22 @@ export function buildGraph(slices: Slice[]): { graph: Graph; issues: Issue[] } {
   }
 
   return { graph: { elements, relations }, issues };
+}
+
+/** model.json, the contract between `arkiviz build` and the viewer. */
+export interface ModelFile {
+  elements: Element[];
+  relations: Edge[];
+  issues: Issue[];
+  meta: { builtAt: string; commit?: string; sources: string[] };
+}
+
+export function toModelFile(g: Graph, issues: Issue[], meta: ModelFile['meta']): ModelFile {
+  return { elements: [...g.elements.values()], relations: g.relations, issues, meta };
+}
+
+export function fromModelFile(m: ModelFile): Graph {
+  return { elements: new Map(m.elements.map((e) => [e.id, e])), relations: m.relations };
 }
 
 /** [id, parent, ..., top-level]. */
