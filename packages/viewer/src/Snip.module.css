@@ -1,0 +1,16 @@
+.snip { position: fixed; z-index: 20; overflow: hidden; cursor: crosshair; touch-action: none; user-select: none; }
+.snip[data-empty] { background: rgb(0 0 0 / 0.35); }
+.area { position: absolute; outline: 1.5px solid var(--lamp-route); box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.35); pointer-events: none; }
+.hint {
+  position: absolute; top: 16px; left: 50%; transform: translateX(-50%); margin: 0;
+  padding: 7px 12px; border-radius: 4px; background: var(--desk-raised); color: var(--desk-ink); font-size: var(--text-sm);
+  pointer-events: none;
+}
+.bar {
+  position: absolute; display: flex; align-items: center; gap: 4px; padding: 4px;
+  border: 1px solid var(--desk-rule); border-radius: 4px; background: var(--desk-raised); color: var(--desk-ink);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.35); cursor: default;
+}
+.size { padding: 0 8px; color: var(--desk-ink-2); font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.button { padding: 6px 10px; border: 0; border-radius: 2px; background: none; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+.button:hover, .button:focus-visible { background: var(--desk); }

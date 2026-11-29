@@ -247,7 +247,7 @@ line behind them.
 
 In the viewer: click to inspect, open a box to go inside, Esc to go up. **Find** searches everything, **Flows** plays
 a flow step by step, **Tags**, **Owners** and **Repos** filter, and a selected element shows what depends on it and
-traces a path to any other. The current view exports as SVG or PNG.
+traces a path to any other. The current view, or an area of it dragged out like a screenshot, exports as SVG, a 4× PNG, or a PNG copied to the clipboard.
 
 ### 4. Keep it current on GitHub
 

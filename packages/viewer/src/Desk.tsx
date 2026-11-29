@@ -28,6 +28,9 @@ interface Props {
   onFilter: (kind: 'tags' | 'owners' | 'repos', value: string) => void;
   onClearFilters: () => void;
   onExport: (as: 'svg' | 'png') => void;
+  onSnip: () => void;
+  /** An export is being drawn: it can take a few seconds on a big view. */
+  exporting: boolean;
   onTheme: () => void;
 }
 
@@ -60,7 +63,10 @@ export function Desk(p: Props) {
                   }}
                 >
                   <span className={s.flowItem}>
-                    <span>{f.name}</span>
+                    <span>
+                      {f.name}
+                      {f.stops && <span className={s.partial}> · partial</span>}
+                    </span>
                     {f.desc && <span className={s.flowDesc}>{f.desc}</span>}
                   </span>
                 </button>
@@ -113,13 +119,26 @@ export function Desk(p: Props) {
 
       <div className={s.group}>
         <Status file={p.file} warnings={warnings} />
-        <button className={`${s.icon} ${s.exportButton}`} popoverTarget="export" aria-label="Export this view">
+        <button
+          className={`${s.icon} ${s.exportButton}`}
+          popoverTarget="export"
+          aria-label={p.exporting ? 'Exporting…' : 'Export this view'}
+          aria-busy={p.exporting}
+          disabled={p.exporting}
+        >
           <Download size={16} strokeWidth={1.75} aria-hidden />
         </button>
         <div id="export" popover="auto" className={s.pop}>
           <p className={s.popTitle}>Export this view</p>
-          <button className={s.item} onClick={() => p.onExport('svg')}>SVG, for docs</button>
-          <button className={s.item} onClick={() => p.onExport('png')}>PNG, for slides</button>
+          <button className={s.item} popoverTarget="export" popoverTargetAction="hide" onClick={() => p.onExport('svg')}>
+            SVG, for docs
+          </button>
+          <button className={s.item} popoverTarget="export" popoverTargetAction="hide" onClick={() => p.onExport('png')}>
+            PNG, for slides
+          </button>
+          <button className={s.item} popoverTarget="export" popoverTargetAction="hide" onClick={p.onSnip}>
+            Select an area…
+          </button>
         </div>
         <button className={s.icon} onClick={p.onTheme} aria-label={p.theme === 'dark' ? 'Use the day panel' : 'Use the night panel'}>
           {p.theme === 'dark' ? <Sun size={16} strokeWidth={1.75} aria-hidden /> : <Moon size={16} strokeWidth={1.75} aria-hidden />}

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowUp } from 'lucide-react';
-import { toPng, toSvg } from 'html-to-image';
+import { ArrowUp, LoaderCircle } from 'lucide-react';
 import { children, compare, project, view as viewOf, WORKSPACE } from '@arkiviz/core';
 import { fetchModel, ownerOf, tagsOf, type Model } from './model.ts';
 import { Panel, type Mode } from './Panel.tsx';
@@ -10,6 +9,8 @@ import { Schedule } from './Schedule.tsx';
 import { Find } from './Find.tsx';
 import { Player } from './Player.tsx';
 import { Line } from './Line.tsx';
+import { Snip } from './Snip.tsx';
+import { snap, type Area, type Format } from './snap.ts';
 import { edgeKey } from './layout.ts';
 import { levelFor, playFlow, playPath } from './play.ts';
 import s from './App.module.css';
@@ -225,14 +226,16 @@ export function App() {
     [graph, filter],
   );
 
-  const exportView = async (as: 'svg' | 'png') => {
+  const [snipping, setSnipping] = useState<HTMLElement | null>(null);
+  const [exporting, setExporting] = useState<Format | null>(null);
+  const exportView = (as: Format, area?: Area) => {
     const el = document.querySelector<HTMLElement>('.react-flow');
-    if (!el) return;
-    const url = await (as === 'svg' ? toSvg : toPng)(el, { backgroundColor: getComputedStyle(el).getPropertyValue('--panel'), pixelRatio: 2 });
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `arkiviz-${(focus ?? 'landscape').replace(/[:.]/g, '-')}.${as}`;
-    a.click();
+    setSnipping(null);
+    if (!el || exporting) return;
+    setExporting(as);
+    snap(el, as, `arkiviz-${(focus ?? 'landscape').replace(/[:.]/g, '-')}`, area)
+      .catch((e: Error) => alert(`Export failed: ${e.message}`))
+      .finally(() => setExporting(null));
   };
 
   if (error) {
@@ -374,6 +377,8 @@ export function App() {
         }
         onClearFilters={() => setFilter({ tags: new Set(), owners: new Set(), repos: new Set() })}
         onExport={exportView}
+        exporting={!!exporting}
+        onSnip={() => setSnipping(document.querySelector<HTMLElement>('.react-flow'))}
         onTheme={() =>
           setTheme((t) => {
             const next = t === 'dark' ? 'light' : 'dark';
@@ -390,6 +395,13 @@ export function App() {
         onClose={() => setFinding(false)}
         onGo={finding === 'path' ? tracePath : reveal}
       />
+      {exporting && (
+        <p className={s.exporting} role="status">
+          <LoaderCircle className={s.spin} size={16} strokeWidth={2} aria-hidden />
+          {exporting === 'copy' ? 'Copying to the clipboard…' : `Exporting ${exporting.toUpperCase()}…`}
+        </p>
+      )}
+      {snipping && <Snip target={snipping} onPick={exportView} onCancel={() => setSnipping(null)} />}
     </main>
   );
 }
