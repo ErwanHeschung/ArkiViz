@@ -183,8 +183,23 @@ arkiviz draft            # or later, any time; --dry-run shows the size of the c
 The draft reads your committed code for free (dependencies, the clients used, the routes served and called, the services
 and events named, settings, Docker and Kubernetes files, API contracts, and which of your own packages use which), then
 makes one AI call that writes the first map. The result is checked like any change before it is written, and clues
-the map left out (a service the code calls with no line to it, events with no queue) get one more try.
+the map left out (a service the code calls with no line to it, events with no queue, a client of Stripe or Postgres with
+no line to them, an address in a compose file's env, a service a compose file runs, a component on no line) get one more try.
 It is a first draft: review it. A library, with nothing that runs on its own, gets no map.
+
+Then the flows, the journeys through the map:
+
+```bash
+arkiviz flows            # --dry-run and --show as for draft; --replace writes over flows/ when it has some
+```
+
+One call picks the business journeys from the code's entry points (routes and gRPC services served, events consumed,
+jobs on a timer), then one call per journey writes its steps from that code. Each step names the file and line that
+shows it (in its `note`), each its own line, and must follow a relation of the map. A flow that doesn't, after one retry,
+is kept up to its last step that holds, with `stops:` saying where the journey goes on unshown (the viewer marks it
+partial); with fewer than two such steps it is left out.
+When the code moves on, a pull request's comment says which flow steps lost their relation: run `arkiviz flows --replace`
+to write them again.
 
 Share it when it looks right:
 
@@ -308,6 +323,7 @@ Add `--json` for scripts and agents.
 | `arkiviz setup` | Choose the agent's AI once (`--auto`, or `--key` / `--url` / `--model` / `--price`) |
 | `arkiviz init [dir]` | Set a repository up: the map on the orphan `arkiviz` branch, in `.arkiviz/` |
 | `arkiviz draft [dir]` | The first map, written by the AI from the code (`--replace`, `--dry-run`, `--show`) |
+| `arkiviz flows [dir]` | The main journeys, written by the AI from the code's entry points, each step at a line (`--replace`, `--dry-run`, `--show`) |
 | `arkiviz check <dir...>` | Validate a repository's map, or a workspace and all its repositories |
 | `arkiviz dev <dir...>` | The viewer, reloading on save (`--compare <dir>` shows what changed against another map) |
 | `arkiviz build <dir...> -o <out>` | A static site for any web server (`--branch <name>`) |
@@ -389,7 +405,8 @@ files plus one `model.json`.
 
 - Reading, checking and drawing maps never calls an AI.
 - The agent sends the chosen AI the map and the parts of a change the filter selected, and the draft sends a summary
-  of the code plus deployment files, settings files and contracts (`arkiviz draft --show` prints it). Nothing else leaves
+  of the code plus deployment files, settings files and contracts (`arkiviz draft --show` prints it); `arkiviz flows`
+  sends that summary's entry points, then the source files of each journey (`--show` prints the first call). Nothing else leaves
   your machine or your CI.
 - Secrets are hidden before anything is sent: values of settings named like passwords, tokens and keys, passwords in
   URLs, private keys, and tokens with a known shape. It catches the usual places, not every one: keep secrets out of git.

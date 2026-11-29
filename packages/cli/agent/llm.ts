@@ -22,8 +22,10 @@ export interface Usage {
   dollars?: number;
 }
 export interface Answer {
-  /** Null when the answer wasn't a patch. */
+  /** Null when the answer wasn't a patch, or when another shape was asked for. */
   patch: Patch | null;
+  /** The answer in the shape asked for (`schema`), parsed when the provider did; the caller checks it. */
+  value?: unknown;
   stop: 'done' | 'refused' | 'cut';
   usage: Usage;
   /** The provider's own reply, replayed on the retry. */
@@ -33,12 +35,13 @@ export interface Answer {
 /** Any model that can answer a prompt with a patch. */
 export interface LLM {
   name: string;
-  ask(p: Prompt, retry?: { answer: Answer; errors: string }): Promise<Answer>;
+  /** `schema`: answer in this shape instead of a patch (`value`), like the flows' passes. */
+  ask(p: Prompt, retry?: { answer: Answer; errors: string }, schema?: z.ZodType): Promise<Answer>;
   /** A slower, cheaper run for the nightly sweep, where the provider has one. */
   askLater?(p: Prompt, opts?: { waitMs?: number; pollMs?: number }): Promise<Answer>;
 }
 
-const retryText = (errors: string) => `${errors}\nReturn the corrected patch, whole.`;
+const retryText = (errors: string) => `${errors}\nReturn the corrected answer, whole.`;
 
 /** Claude through the Anthropic SDK: server-side fallbacks, a cached prefix, and the Batch API (half price) for the sweep. */
 export function anthropic(client: Anthropic = new Anthropic(), model = 'claude-opus-5-5'): LLM {
@@ -65,7 +68,7 @@ export function anthropic(client: Anthropic = new Anthropic(), model = 'claude-o
   });
   return {
     name: model,
-    async ask(p, retry) {
+    async ask(p, retry, schema) {
       const base = params(p);
       const messages: Anthropic.Beta.BetaMessageParam[] = [...base.messages];
       if (retry) messages.push({ role: 'assistant', content: retry.answer.raw as Anthropic.Beta.BetaContentBlockParam[] }, { role: 'user', content: retryText(retry.errors) });
@@ -74,9 +77,10 @@ export function anthropic(client: Anthropic = new Anthropic(), model = 'claude-o
         messages,
         betas: ['server-side-fallback-2026-07-01'],
         fallbacks: 'default',
-        output_config: { effort: 'low', format: betaZodOutputFormat(Patch) },
+        output_config: { effort: 'low', format: betaZodOutputFormat(schema ?? Patch) },
       });
-      return { patch: res.parsed_output ?? null, stop: stop(res.stop_reason), usage: usage(res.usage), raw: res.content };
+      const out = res.parsed_output ?? null;
+      return { patch: schema ? null : (out as Patch | null), value: out, stop: stop(res.stop_reason), usage: usage(res.usage), raw: res.content };
     },
     async askLater(p, opts = {}) {
       const format = zodOutputFormat(Patch);
@@ -104,11 +108,10 @@ export function anthropic(client: Anthropic = new Anthropic(), model = 'claude-o
  * Azure, or a local Ollama / LM Studio / vLLM. JSON schema output where the server supports it; the patch is checked either way.
  */
 export function openaiCompatible(o: { url: string; model: string; key?: string; price?: [number, number]; fetch?: typeof fetch }): LLM {
-  const schema = z.toJSONSchema(Patch);
   const endpoint = `${o.url.replace(/\/+$/, '')}/chat/completions`;
   return {
     name: o.model,
-    async ask(p, retry) {
+    async ask(p, retry, shape) {
       const messages: { role: string; content: string }[] = [
         { role: 'system', content: p.system.join('\n\n') },
         { role: 'user', content: `${p.cached}\n\n${p.tail}` },
@@ -117,7 +120,7 @@ export function openaiCompatible(o: { url: string; model: string; key?: string; 
       const res = await (o.fetch ?? fetch)(endpoint, {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...(o.key ? { authorization: `Bearer ${o.key}` } : {}) },
-        body: JSON.stringify({ model: o.model, messages, response_format: { type: 'json_schema', json_schema: { name: 'patch', schema } } }),
+        body: JSON.stringify({ model: o.model, messages, response_format: { type: 'json_schema', json_schema: { name: shape ? 'answer' : 'patch', schema: z.toJSONSchema(shape ?? Patch) } } }),
       });
       if (!res.ok) throw new Error(`${endpoint}: ${res.status} ${(await res.text()).slice(0, 300)}`);
       const data = (await res.json()) as {
@@ -128,8 +131,13 @@ export function openaiCompatible(o: { url: string; model: string; key?: string; 
       const u = data.usage;
       const input = u?.prompt_tokens ?? 0;
       const output = u?.completion_tokens ?? 0;
+      // Ollama cuts a prompt longer than its context without a word: the answer would be about half the repo.
+      const sent = messages.reduce((n, m) => n + m.content.length, 0);
+      if (input && input < sent / 8)
+        throw new Error(`${o.model} read ${input} tokens of a ~${Math.round(sent / 4)} token prompt: the server cut it. Raise its context (Ollama: OLLAMA_CONTEXT_LENGTH=65536, or a model with PARAMETER num_ctx 65536)`);
       return {
-        patch: parsePatch(choice.message.content ?? ''),
+        patch: shape ? null : parsePatch(choice.message.content ?? ''),
+        value: shape ? parseJson(choice.message.content ?? '') : undefined,
         stop: choice.message.refusal ? 'refused' : choice.finish_reason === 'length' ? 'cut' : 'done',
         usage: { input, output, cacheWrite: 0, cacheRead: u?.prompt_tokens_details?.cached_tokens ?? 0, dollars: o.price && (input * o.price[0] + output * o.price[1]) / 1e6 },
         raw: choice.message.content,
@@ -168,13 +176,15 @@ const runClaude: RunClaude = (args, input) =>
  */
 export function claudeCode(o: { model?: string; run?: RunClaude } = {}): LLM {
   // Claude Code validates --json-schema as draft-07, and refuses the 2020-12 `$schema` zod writes by default.
-  const { $schema: _, ...draft7 } = z.toJSONSchema(Patch, { target: 'draft-7' });
-  const schema = JSON.stringify(draft7);
+  const jsonSchema = (s: z.ZodType) => {
+    const { $schema: _, ...draft7 } = z.toJSONSchema(s, { target: 'draft-7' });
+    return JSON.stringify(draft7);
+  };
   return {
     name: o.model ? `${o.model} through Claude Code` : 'Claude Code',
-    async ask(p, retry) {
+    async ask(p, retry, shape) {
       const args = [
-        '-p', '--output-format', 'json', '--json-schema', schema, '--system-prompt', p.system.join('\n\n'),
+        '-p', '--output-format', 'json', '--json-schema', jsonSchema(shape ?? Patch), '--system-prompt', p.system.join('\n\n'),
         '--tools', '', '--strict-mcp-config', '--disable-slash-commands', '--setting-sources', '', '--no-session-persistence',
         '--effort', 'low', ...(o.model ? ['--model', o.model] : []),
       ];
@@ -191,7 +201,8 @@ export function claudeCode(o: { model?: string; run?: RunClaude } = {}): LLM {
       const parsed = Patch.safeParse(out.structured_output);
       const u = out.usage ?? {};
       return {
-        patch: parsed.success ? parsed.data : parsePatch(out.result ?? ''),
+        patch: shape ? null : parsed.success ? parsed.data : parsePatch(out.result ?? ''),
+        value: shape ? (out.structured_output ?? parseJson(out.result ?? '')) : undefined,
         stop: out.stop_reason === 'refusal' ? 'refused' : out.stop_reason === 'max_tokens' ? 'cut' : 'done',
         // No dollars: it counts against the subscription's limits, not a bill.
         usage: { input: u.input_tokens ?? 0, output: u.output_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0 },
@@ -201,14 +212,18 @@ export function claudeCode(o: { model?: string; run?: RunClaude } = {}): LLM {
   };
 }
 
-/** A patch out of a model's text, tolerating a ```json fence around it. */
-function parsePatch(text: string): Patch | null {
+/** JSON out of a model's text, tolerating a ```json fence around it. */
+function parseJson(text: string): unknown {
   try {
-    const r = Patch.safeParse(JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/g, '')));
-    return r.success ? r.data : null;
+    return JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/g, ''));
   } catch {
     return null;
   }
+}
+/** A patch out of a model's text. */
+function parsePatch(text: string): Patch | null {
+  const r = Patch.safeParse(parseJson(text));
+  return r.success ? r.data : null;
 }
 
 /**

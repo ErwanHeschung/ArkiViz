@@ -4,7 +4,8 @@ import { join, posix, relative, resolve } from 'node:path';
 import { parse } from 'yaml';
 import { Patch, type Slice } from '@arkiviz/core';
 import { load, modelDir } from '../load.ts';
-import { EMPTY_TREE, gateGit, type GateRules } from './gate.ts';
+import { deployedAt, EMPTY_TREE, gateGit, type GateRules } from './gate.ts';
+import { missingLines } from './draft.ts';
 import { callsThisMonth, findComment, readState, render, upsertComment, type State } from './comment.ts';
 import { check, estimate, propose, proposeLater, type Proposal } from './propose.ts';
 import { fromEnv, type LLM } from './llm.ts';
@@ -109,7 +110,9 @@ export async function runPropose(dir: string, o: ProposeOptions): Promise<{ stat
     const used = callsThisMonth(gh.repo);
     if (used >= r.rules.monthlyCalls) return { text: `Monthly cap reached (${used}/${r.rules.monthlyCalls} calls, agent.monthlyCalls): no call made.` };
   }
-  const p = await propose(o.llm ?? fromEnv(), r.model, g);
+  // Clues are this change's own (its reasons, the deployment files it touches): gaps a map already had are left alone.
+  const deploy = deployedAt(r.root, head, g.files);
+  const p = await propose(o.llm ?? fromEnv(), r.model, g, { review: (y) => missingLines(g.reasons, y, deploy) });
   const state: State = { sha, files, patch: p.patch, alerts: [...p.alerts, ...broken], calls: (prev?.calls ?? 0) + p.calls };
   const body = publish(state, { dollars: p.usage.dollars });
   return { state, proposal: p, text: body };
@@ -141,7 +144,8 @@ export async function runApply(dir: string, o: { pr?: number; repo?: string; pat
   // Files moved on since the proposal (or there was none): look at what the merge brought, from scratch.
   const g = gateGit(r.root, o.base ?? 'HEAD^1', 'HEAD', r.rules);
   if (!g.structural) return { summary: 'no structural change', changed: false };
-  const p = await propose(o.llm ?? fromEnv(), r.model, g);
+  const deploy = deployedAt(r.root, 'HEAD', g.files);
+  const p = await propose(o.llm ?? fromEnv(), r.model, g, { review: (y) => missingLines(g.reasons, y, deploy) });
   return write(p.patch, o.pr ? `#${o.pr}, made again at merge` : 'made at merge');
 }
 

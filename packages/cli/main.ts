@@ -12,6 +12,7 @@ import { publish } from './publish.ts';
 import { runApply, runPropose, runSweep, type Dry } from './agent/run.ts';
 import { fromEnv } from './agent/llm.ts';
 import { runDraft } from './agent/draft.ts';
+import { runFlows } from './agent/flows.ts';
 import { says } from './agent/comment.ts';
 import { serve } from './serve.ts';
 import { configPath, detect, direct, readConfig, ready, setup, terminal, writeConfig } from './agent/setup.ts';
@@ -22,6 +23,9 @@ const USAGE = `arkiviz <command> <dir...>        (no command, in a terminal: a m
   draft [dir] [--replace] [--dry-run] [--show]
                             the first map, written by the AI from the committed code (one call, checked)
     --show                  print exactly what would be sent, secrets hidden; no call
+  flows [dir] [--replace] [--dry-run] [--show]
+                            the main journeys through the map, written by the AI from the code's entry points:
+                            each step points at a line of the code and follows a relation (one call, then one per flow)
   check <dir...>            validate the model in each dir
   build <dir...> -o <out>   validate, then write the site (viewer + model.json) to <out>
     --branch <name>         the site for this branch: repos use arkiviz-on/<name> when they have it
@@ -65,6 +69,7 @@ A dir is a repo (model.yaml) or a workspace (arkiviz.yaml). A workspace lists it
 const SYNOPSIS: Record<string, string> = {
   init: 'init [dir]',
   draft: 'draft [dir] [--replace] [--dry-run] [--show]',
+  flows: 'flows [dir] [--replace] [--dry-run] [--show]',
   check: 'check <dir...>',
   build: 'build <dir...> -o <out> [--branch <name>]',
   dev: 'dev [dir...] [--compare <dir>]',
@@ -164,6 +169,7 @@ if (!command && human && process.stdin.isTTY) {
         { value: 'dev', label: 'See the map', hint: 'arkiviz dev' },
         { value: 'init', label: 'Set up a repo', hint: 'its model on the orphan arkiviz branch' },
         { value: 'draft', label: 'Let the AI write the first map', hint: 'from the code, one call' },
+        { value: 'flows', label: 'Let the AI write the flows', hint: 'from the code\'s entry points, each step at a line' },
         { value: 'check', label: 'Check a model', hint: 'arkiviz check' },
         { value: 'build', label: 'Build the site', hint: 'arkiviz build' },
         { value: 'propose', label: 'What does my branch change on the map?', hint: 'a free estimate, no AI call' },
@@ -191,7 +197,7 @@ if (!command) {
 }
 if (!SYNOPSIS[command]) fail(`No command "${command}". arkiviz --help lists them.`, 2);
 // init, dev and the agent work on the current dir by default.
-const dirs = given.length || !['init', 'dev', 'draft', ...AGENT].includes(command) ? given : ['.'];
+const dirs = given.length || !['init', 'dev', 'draft', 'flows', ...AGENT].includes(command) ? given : ['.'];
 if (dirs.length === 0 && !['publish', 'setup'].includes(command)) usage(command);
 
 const title = (name: string) => {
@@ -287,6 +293,9 @@ if (command === 'setup' && values.auto) {
 } else if (command === 'draft') {
   title('draft');
   await draft(dirs[0]!);
+} else if (command === 'flows') {
+  title('flows');
+  await flows(dirs[0]!);
 } else if (command === 'init') {
   title('init');
   try {
@@ -418,6 +427,37 @@ async function draft(dir: string) {
     p.outro('Written to .arkiviz/model.yaml: a first draft for you to correct, not the truth.');
   } catch (e) {
     spin?.error('No map written');
+    fail((e as Error).message);
+  }
+}
+
+/** `arkiviz flows`: the journeys from the code's entry points, two short passes, each flow checked against the code and the map. */
+async function flows(dir: string) {
+  const spin = human ? p.spinner() : undefined;
+  spin?.start('Reading the entry points');
+  try {
+    if (values.show || values['dry-run']) {
+      const f = await runFlows(dir, { replace: values.replace, dryRun: true });
+      spin?.stop(`The first call: ≈${f.tokens} tokens, then one per flow. No call made.`);
+      if (values.show) console.log(f.text);
+      else done(`Would send ≈${f.tokens} tokens to pick the journeys. Dry run, no call made.`);
+      return;
+    }
+    spin?.message('The AI is picking the journeys and writing their flows');
+    const f = await runFlows(dir, { replace: values.replace });
+    if (!human) {
+      for (const w of f.written) console.log(`wrote ${w}`);
+      for (const d of f.dropped) console.log(`dropped ${d}`);
+      for (const c of f.cut) console.log(`cut ${c}`);
+      return;
+    }
+    spin?.stop(`Wrote ${f.written.length} flows`);
+    if (f.written.length) p.note(f.written.join('\n'), 'Flows');
+    for (const d of f.dropped) p.log.warn(`Dropped ${d}`);
+    for (const c of f.cut) p.log.warn(`Cut ${c}`);
+    p.outro(f.written.length ? 'Review them with arkiviz dev, then commit them on the arkiviz branch.' : 'No flow written.');
+  } catch (e) {
+    spin?.error('No flows written');
     fail((e as Error).message);
   }
 }

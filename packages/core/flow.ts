@@ -18,6 +18,8 @@ export interface FlowModel {
   desc?: string;
   actor?: string;
   items: FlowNode[];
+  /** It goes on past the last step, unshown: why it stops there. */
+  stops?: string;
 }
 
 /**
@@ -47,6 +49,7 @@ export function checkFlow(g: Graph, flow: Flow, id: string, scope: string): { fl
   const flow2: FlowModel = { id, name: flow.name, items: items(flow.steps) };
   if (flow.desc) flow2.desc = flow.desc;
   if (flow.actor) flow2.actor = ref(flow.actor);
+  if (flow.stops) flow2.stops = flow.stops;
   return { flow: flow2, issues };
 }
 

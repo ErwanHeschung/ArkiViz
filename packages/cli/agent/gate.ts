@@ -28,10 +28,12 @@ export interface GateResult {
 
 /** Never architecture: tests, docs, lock files, generated and vendored code, translations, assets. Git doesn't even output them. */
 const SKIP = [
-  '.arkiviz/**', '.github/**', '**/*.md', '**/*.mdx', '**/docs/**', '**/test/**', '**/tests/**', '**/__tests__/**', '**/*.test.*', '**/*_test.*', '**/*.spec.*',
+  '.arkiviz/**', '.github/**', '**/*.md', '**/*.mdx', '**/*.markdoc', '**/*.rst', '**/*.adoc', '**/docs/**', '**/test/**', '**/tests/**', '**/__tests__/**', '**/*.test.*', '**/*_test.*', '**/*.spec.*',
   '**/spec/**', '**/specs/**', '**/e2e/**', '**/__mocks__/**', '**/fixtures/**', '**/testdata/**', '**/.devcontainer/**', '**/*Tests/**', '**/src/*-test/**', '**/src/*Test/**', '**/cypress/**', '**/playwright/**', '**/.chloggen/**', '**/.changeset/**', '**/*.stories.*', '**/*.snap',
   '**/package-lock.json', '**/yarn.lock', '**/pnpm-lock.yaml', '**/go.sum', '**/Cargo.lock', '**/poetry.lock', '**/uv.lock', '**/Gemfile.lock',
   '**/composer.lock', '**/mix.lock', '**/.yarn/**', '**/vendor/**', '**/node_modules/**', '**/dist/**', '**/*.min.*', '**/*.po', '**/locales/**',
+  // code generated from a contract (gRPC and protobuf stubs): the contract says it, and the stubs name every service
+  '**/*.pb.*', '**/*_pb2.py', '**/*_pb2_grpc.py', '**/*_pb.{js,ts}', '**/*_grpc_pb.{js,ts}', '**/genproto/**',
   '**/*.{png,jpg,jpeg,gif,webp,ico,svg,glb,gltf,woff,woff2,ttf,otf,eot,mp3,mp4,wav,webm,pdf,zip}',
 ];
 const INFRA = [
@@ -98,7 +100,7 @@ export function serviceFamilies(dep: string): string[] {
   const words = dep.toLowerCase().split(/[^a-z0-9]+/).map((w) => w.replace(/\d+$/, ''));
   return [...new Set(words.map((w) => FAMILY[w] ?? w).filter((w) => SERVICE_WORDS.has(w)))];
 }
-const IMPORT = /^\s*(import\b|from\s+\S+\s+import\b|export\s.*\bfrom\b|(const|let|var)\s.*\brequire\(|require\s|use\s|using\s|#include\b|"[\w./-]+"$)/;
+const IMPORT = /^\s*(import\b|\}\s*from\s+['"`]|from\s+\S+\s+import\b|export\s.*\bfrom\b|(const|let|var)\s.*\brequire\(|require\s|use\s|using\s|#include\b|"[\w./-]+"$)/;
 /** An import line in this file: a bare "path" line is one only inside a Go import block, not in JSON. */
 const imports = (path: string, l: string) => IMPORT.test(l) && (path.endsWith('.go') || !/^\s*"[\w./-]+"$/.test(l));
 /** A setting naming where another service lives. */
@@ -114,11 +116,27 @@ const ROUTE = [
   /\[(?:Http(?:Get|Post|Put|Patch|Delete)|Route)\(\s*"([^"]+)"/, // ASP.NET controllers
   /\bRoute::(?:get|post|put|patch|delete|any|match|resource|apiResource|prefix)\(\s*['"]([^'"]+)['"]/, // Laravel
   /\b(?:re_)?path\(\s*r?['"]([^'"]*)['"]\s*,/, // Django
+  /\.route\(\s*"([^"]+)"\s*,\s*(?:web::)?(?:get|post|put|patch|delete)\(\)/, // actix
+  /#\[(?:get|post|put|patch|delete)\(\s*"([^"]+)"/, // actix and rocket macros
+  /\b(?:App|Http)::(?:get|post|put|patch|delete)\(\s*['"]([^'"]+)['"]/, // Utopia (Appwrite)
+  /\brouter\.(?:get|post|put|patch|delete|all)\(\s*['"`]([\w-]+(?:\.[\w-]+)+)['"`]/, // RPC-style names: router.post("documents.create")
+  /\brest_path\(\s*r?['"]([^'"]+)['"]/, // Zulip's Django helper
+    // A gRPC service this code serves: Go, Python, Node, .NET, Java, Rust (tonic). Captures the service.
+  /(?<!func\s+)\bRegister(\w+?)Server\(/, // a call, not the stub's own func
+  /\badd_(\w+?)Servicer_to_server\(/,
+  /\.addService\(\s*(?:[\w$]+\.)*(\w+)\.service\b/,
+  /\bMapGrpcService<\s*(\w+)\s*>/,
+  /\bextends\s+(?:[\w$]+\.)*(\w+)Grpc\.\w+ImplBase\b/,
+  /\badd_service\(\s*(\w+?)Server::new\(/,
 ];
+/** The line declares a route (or a gRPC service) this code serves. */
+export const servesRoute = (line: string) => ROUTE.some((r) => r.test(line));
 /** A call this code makes to a path: fetch, axios, got, ky, requests, httpx, Go's http, Angular's http. Captures the URL. */
 const CALL = [
   /\b(?:fetch|axios(?:\.\w+)?|got(?:\.\w+)?|ky(?:\.\w+)?|requests\.\w+|httpx\.\w+|http\.(?:Get|Post|Head)|(?:this\.)?http\.(?:get|post|put|patch|delete))\(\s*f?['"`]([^'"`]*\/[^'"`]*)['"`]/,
   /\bhttp\.NewRequest(?:WithContext)?\([^,]*,\s*(?:"[A-Z]+"|http\.Method\w+),\s*"([^"]*\/[^"]*)"/,
+  // A client of the code's own (paymentsClient, this.client, ordersApi, UserService): a path on it is a call. A bare `api.get` stays a route.
+  /\b(?:this\.)?\w*(?:Client|client|Api|Http|Service)\.(?:get|post|put|patch|delete)\(\s*['"`](\/[^'"`]*)['"`]/,
 ];
 /** A literal address of another service: a one-word host ("http://catalog-api") or an API's ("https://api.stripe.com"). */
 const ADDRESS = /['"`]?(?:https?|grpc|wss?|lb)(?:\+https?)?:\/\/([a-z][a-z0-9-]*(?:\.[a-z0-9-]+)*)/i;
@@ -137,6 +155,19 @@ const PUBLISH = [
   /\.(?:publish|sendToQueue)\(\s*['"`]([^'"`$#{]+)/, /\bconvertAndSend\(\s*"([^"]+)"/, /\bkafkaTemplate\.send\(\s*"([^"]+)"/,
   /\.Publish(?:Async)?\s*<\s*(\w+)\s*>/, /\.Publish(?:Async)?\(\s*new\s+(\w+)\s*\(/, // MassTransit, event buses
   /\bnew\s+(\w+IntegrationEvent)\s*\(/, // .NET's event-bus convention: created here, published through an outbox
+];
+
+/** Work this code runs on a timer: Spring, Nest, node-cron, cron, robfig/cron, Hangfire, Celery, Azure Functions. Captures the schedule or job. */
+const SCHEDULE = [
+  /@Scheduled\(\s*(?:cron|fixedRate|fixedDelay)(?:String)?\s*=\s*"?([^",)]+)/,
+  /@Cron\(\s*['"`]([^'"`]+)/,
+  /\bcron\.schedule\(\s*['"`]([^'"`]+)/,
+  /\bnew\s+CronJob\(\s*['"`]([^'"`]+)/,
+  /\.AddFunc\(\s*"([^"]+)"/,
+  /\bRecurringJob\.AddOrUpdate(?:<\w+>)?\(\s*"([^"]+)"/,
+  /@periodic_task\(\s*run_every\s*=\s*([^,)]+)/,
+  /['"]schedule['"]\s*:\s*(crontab\([^)]*\))/,
+  /\[TimerTrigger\(\s*"([^"]+)"/,
 ];
 
 /** The package a manifest line declares, when the line declares one. */
@@ -260,7 +291,14 @@ export function deploymentFacts(text: string): Set<string> | undefined {
     for (const [k, v] of Object.entries(r)) if (k !== 'image') walk(owner, v);
   };
   for (const d of docs) {
-    const j = d.toJS() as Record<string, unknown> | null;
+    let j: Record<string, unknown> | null;
+    try {
+      // Compose files reuse anchors a lot (Sentry's: hundreds); the cap still stops an alias bomb, and past it the
+      // file is compared line by line instead.
+      j = d.toJS({ maxAliasCount: 1000 }) as Record<string, unknown> | null;
+    } catch {
+      return undefined;
+    }
     if (!j || typeof j !== 'object') continue;
     if (j.services && typeof j.services === 'object') {
       for (const [name, svc] of Object.entries(j.services as Record<string, Record<string, unknown> | null>)) {
@@ -383,8 +421,10 @@ export function gate(
       continue;
     }
     if (any(f.path, SKIP)) continue;
-    // A schema inside a tool's dot folder (.nuke/build.schema.json) is the tool's, not an API's.
-    if (any(f.path, CONTRACTS) && !/(^|\/)\.[^/]+\//.test(f.path)) {
+    // A dot folder is a tool's: its schema (.nuke/build.schema.json) is no API's, its compose file
+    // (.ci/ad-server, .devcontainer) runs a test or dev setup, not the product. Kept as hints.
+    const tool = /(^|\/)\.[^/]+\//.test(f.path);
+    if (any(f.path, CONTRACTS) && !tool) {
       if (!(rules.referenced ?? []).includes(f.path)) why(f.path, 'API contract changed');
       continue;
     }
@@ -392,7 +432,7 @@ export function gate(
       const addedOrDeleted = /^(new|deleted) file mode/m.test(f.text);
       // A Dockerfile says how one part is built: only a new or removed one changes what runs.
       if (/(^|\/)Dockerfile[^/]*$/.test(f.path)) {
-        if (addedOrDeleted) why(f.path, 'deployment file changed');
+        if (addedOrDeleted) why(f.path, 'deployment file changed', tool);
         continue;
       }
       // Compose files and manifests compared whole, by what they say runs and reaches; anything else by its lines.
@@ -400,7 +440,7 @@ export function gate(
       const facts = yaml?.map((t) => (t === undefined ? new Set<string>() : deploymentFacts(t)));
       if (facts && facts.every((x) => x)) {
         const [b, a] = facts as Set<string>[];
-        if ([...a!].some((x) => !b!.has(x)) || [...b!].some((x) => !a!.has(x))) why(f.path, 'deployment file changed');
+        if ([...a!].some((x) => !b!.has(x)) || [...b!].some((x) => !a!.has(x))) why(f.path, 'deployment file changed', tool);
         continue;
       }
       // Helm templates and values, kustomize: their images, kinds and addresses; affinity, storage and ports change nothing on the map.
@@ -411,7 +451,7 @@ export function gate(
           .map(unversioned)
           .filter(Boolean);
       const lines = oneSided(shape(f.added), shape(f.removed));
-      if (lines.added.length || lines.removed.length) why(f.path, 'deployment file changed');
+      if (lines.added.length || lines.removed.length) why(f.path, 'deployment file changed', tool);
       continue;
     }
     if (any(f.path, MANIFESTS)) {
@@ -424,7 +464,9 @@ export function gate(
       for (const d of deps.removed) why(f.path, `removes dependency ${d}`, !reaches(d, gained) || allAdded.has(d));
       continue;
     }
-    const code = oneSided(f.added.map((l) => l.trim()), f.removed.map((l) => l.trim()));
+    // A call or route written over lines (`axios.post(` then `'/refund',`) is read as one: a line that opens a call takes the next.
+    const joined = (ls: string[]) => ls.map((l) => l.trim()).map((l, i, all) => (/[(,]$/.test(l) && all[i + 1] ? `${l}${all[i + 1]}` : l));
+    const code = oneSided(joined(f.added), joined(f.removed));
     const used = (lines: string[]) => lines.filter((l) => imports(f.path, l)).flatMap(clientsIn);
     const clients = oneSided(used(code.added), used(code.removed));
     // One more file importing what its part already uses (or one fewer, while others still do) changes no line on the map.
@@ -444,6 +486,10 @@ export function gate(
     const addresses = oneSided(hosts(code.added), hosts(code.removed));
     for (const h of addresses.added) why(f.path, `calls ${h}`);
     for (const h of addresses.removed) why(f.path, `stops calling ${h}`);
+    // A job on a timer is a hint: the draft reads it (an entry point), a pull request isn't called on for it.
+    const jobs = oneSided(keys(code.added, SCHEDULE), keys(code.removed, SCHEDULE));
+    for (const j of jobs.added) why(f.path, `runs on schedule ${j.trim()}`, true);
+    for (const j of jobs.removed) why(f.path, `stops running on schedule ${j.trim()}`, true);
     for (const [re, does, stops] of [[CONSUME, 'consumes', 'stops consuming'], [PUBLISH, 'publishes', 'stops publishing']] as const) {
       const events = oneSided(keys(code.added, [...re]), keys(code.removed, [...re]));
       for (const e of events.added) why(f.path, `${does} ${e}`);
@@ -478,6 +524,18 @@ export function gate(
 
 const git = (dir: string, args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', maxBuffer: 512 << 20, stdio: ['ignore', 'pipe', 'pipe'] });
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+
+/** What the deployment files among `files` (compose, Kubernetes) say runs and reaches at `rev`; a file that isn't plain YAML says nothing. */
+export function deployedAt(repo: string, rev: string, files: string[]): Set<string> {
+  const out = new Set<string>();
+  for (const f of files) {
+    if (!/\.ya?ml$/.test(f) || !any(f, INFRA)) continue;
+    try {
+      for (const x of deploymentFacts(git(repo, ['show', `${rev}:${f}`])) ?? []) out.add(x);
+    } catch {} // deleted at rev
+  }
+  return out;
+}
 
 /** Gate what `head` changes since it left `base` (like a pull request does). */
 export function gateGit(repo: string, base: string, head = 'HEAD', rules: GateRules = {}): GateResult & { from: string } {

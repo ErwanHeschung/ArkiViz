@@ -26,7 +26,7 @@ Rules:
 - New elements get a desc of one short line in plain words (what it does, for someone new to the team), and kind and tech when the diff shows them.
 - summary: one or two sentences for the pull request, what changes on the map and why. Plain words, no jargon the diff doesn't use.`;
 
-const FORMAT = `Model format (model.yaml):
+export const FORMAT = `Model format (model.yaml):
 system: <name>            # this repo's system
 name, desc, owner, tags   # optional on the system and on every element
 containers:
@@ -103,14 +103,14 @@ export function estimate(modelYaml: string, gate: Pick<GateResult, 'reasons' | '
   return { tokens, dollars: (tokens * 4 + 1500 * 20) / 1e6 };
 }
 
-const sum = (a: Usage, b: Usage): Usage => ({
+export const sum = (a: Usage, b: Usage): Usage => ({
   input: a.input + b.input,
   output: a.output + b.output,
   cacheWrite: a.cacheWrite + b.cacheWrite,
   cacheRead: a.cacheRead + b.cacheRead,
   dollars: a.dollars === undefined || b.dollars === undefined ? undefined : a.dollars + b.dollars,
 });
-const NONE: Usage = { input: 0, output: 0, cacheWrite: 0, cacheRead: 0, dollars: 0 };
+export const NONE: Usage = { input: 0, output: 0, cacheWrite: 0, cacheRead: 0, dollars: 0 };
 
 function usable(a: Answer): Patch {
   if (a.stop === 'refused') throw new Error('the model declined this diff');

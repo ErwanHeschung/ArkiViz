@@ -109,5 +109,7 @@ export const Flow = z.strictObject({
   desc: z.string().optional(),
   actor: z.string().optional(),
   steps: z.array(FlowItem).min(1),
+  /** The journey goes on past the last step, but the code didn't show how: why it stops there. */
+  stops: z.string().optional(),
 });
 export type Flow = z.infer<typeof Flow>;

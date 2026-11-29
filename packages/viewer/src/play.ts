@@ -5,13 +5,15 @@ export interface Play {
   kind: 'flow' | 'path';
   name: string;
   desc?: string;
+  /** A flow that goes on unshown past its last step: why. */
+  stops?: string;
   steps: FlowStep[];
   forks: Fork[];
 }
 
 export function playFlow(f: FlowModel, picks: Record<string, string>): Play {
   const { steps, forks } = walk(f.items, picks);
-  return { kind: 'flow', name: f.name, desc: f.desc, steps, forks };
+  return { kind: 'flow', name: f.name, desc: f.desc, stops: f.stops, steps, forks };
 }
 
 export function playPath(g: Graph, a: string, b: string): Play | null {

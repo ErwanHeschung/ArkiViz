@@ -1,0 +1,646 @@
+[
+  {
+    "id": "open-telemetry/opentelemetry-demo#4400",
+    "title": "[README] Re-add Tsuga",
+    "url": "https://github.com/open-telemetry/opentelemetry-demo/pull/4400",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "open-telemetry/opentelemetry-demo#4398",
+    "title": "[README] Remove Tsuga",
+    "url": "https://github.com/open-telemetry/opentelemetry-demo/pull/4398",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "open-telemetry/opentelemetry-demo#4397",
+    "title": "[frontend] Fix build warnings",
+    "url": "https://github.com/open-telemetry/opentelemetry-demo/pull/4397",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "open-telemetry/opentelemetry-demo#4394",
+    "title": "[fraud-detection] Fix ARM64 build",
+    "url": "https://github.com/open-telemetry/opentelemetry-demo/pull/4394",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "open-telemetry/opentelemetry-demo#4392",
+    "title": "chore(checkout): remove stale OSV scanner ignore",
+    "url": "https://github.com/open-telemetry/opentelemetry-demo/pull/4392",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "open-telemetry/opentelemetry-demo#4389",
+    "title": "[valkey] Add optional metrics",
+    "url": "https://github.com/open-telemetry/opentelemetry-demo/pull/4389",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "open-telemetry/opentelemetry-demo#4385",
+    "title": "chore(deps): update postgres docker tag to v19",
+    "url": "https://github.com/open-telemetry/opentelemetry-demo/pull/4385",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "open-telemetry/opentelemetry-demo#4384",
+    "title": "chore(deps): update src-shipping",
+    "url": "https://github.com/open-telemetry/opentelemetry-demo/pull/4384",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "open-telemetry/opentelemetry-demo#4383",
+    "title": "chore(deps): update src-mcp",
+    "url": "https://github.com/open-telemetry/opentelemetry-demo/pull/4383",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "open-telemetry/opentelemetry-demo#4382",
+    "title": "chore(deps): update src-cart to 2.14.2",
+    "url": "https://github.com/open-telemetry/opentelemetry-demo/pull/4382",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "open-telemetry/opentelemetry-demo#4381",
+    "title": "chore(deps): update node.js to v26.13.1",
+    "url": "https://github.com/open-telemetry/opentelemetry-demo/pull/4381",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "open-telemetry/opentelemetry-demo#4380",
+    "title": "chore(deps): update github-actions",
+    "url": "https://github.com/open-telemetry/opentelemetry-demo/pull/4380",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "open-telemetry/opentelemetry-demo#4379",
+    "title": "chore(deps): update docker.io/library/python docker tag to v3.15.2",
+    "url": "https://github.com/open-telemetry/opentelemetry-demo/pull/4379",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "open-telemetry/opentelemetry-demo#4378",
+    "title": "chore(deps): update docker.io/library/python docker tag to v3.15.2",
+    "url": "https://github.com/open-telemetry/opentelemetry-demo/pull/4378",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "open-telemetry/opentelemetry-demo#4377",
+    "title": "chore(deps): update dependency markdownlint-cli to v0.50.1",
+    "url": "https://github.com/open-telemetry/opentelemetry-demo/pull/4377",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "open-telemetry/opentelemetry-demo#4376",
+    "title": "chore(deps): update src-product-catalog",
+    "url": "https://github.com/open-telemetry/opentelemetry-demo/pull/4376",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "open-telemetry/opentelemetry-demo#4375",
+    "title": "chore(deps): update module github.com/pierrec/lz4/v4 to v4.1.34",
+    "url": "https://github.com/open-telemetry/opentelemetry-demo/pull/4375",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "open-telemetry/opentelemetry-demo#4374",
+    "title": "chore(deps): update python:3.15-slim docker digest to 1c670c3",
+    "url": "https://github.com/open-telemetry/opentelemetry-demo/pull/4374",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "open-telemetry/opentelemetry-demo#4373",
+    "title": "chore(deps) update opensearch grafana datasource with docker",
+    "url": "https://github.com/open-telemetry/opentelemetry-demo/pull/4373",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "open-telemetry/opentelemetry-demo#4372",
+    "title": "chore(deps): refresh pip-compile outputs",
+    "url": "https://github.com/open-telemetry/opentelemetry-demo/pull/4372",
+    "structural": false,
+    "reasons": [
+      "src/load-generator/requirements.txt: removes dependency pyee",
+      "src/telemetry-docs/requirements.txt: removes dependency six"
+    ]
+  },
+  {
+    "id": "dotnet/eShop#1124",
+    "title": "Gate pull requests on a single verify check",
+    "url": "https://github.com/dotnet/eShop/pull/1124",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "dotnet/eShop#1122",
+    "title": "Make CI jobs suitable as required status checks",
+    "url": "https://github.com/dotnet/eShop/pull/1122",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "dotnet/eShop#1115",
+    "title": "Update EF Core and Npgsql to 11.0.0 and consolidate Dependabot groups",
+    "url": "https://github.com/dotnet/eShop/pull/1115",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "dotnet/eShop#1110",
+    "title": "Bump NSubstitute from 5.3.0 to 6.2.0",
+    "url": "https://github.com/dotnet/eShop/pull/1110",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "dotnet/eShop#1109",
+    "title": "Bump Microsoft.OpenApi from 3.11.0 to 3.11.1",
+    "url": "https://github.com/dotnet/eShop/pull/1109",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "dotnet/eShop#1104",
+    "title": "Bump FluentValidation and FluentValidation.DependencyInjectionExtensions",
+    "url": "https://github.com/dotnet/eShop/pull/1104",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "dotnet/eShop#1101",
+    "title": "Bump CommunityToolkit.Aspire.OllamaSharp from 13.1.1 to 13.6.1",
+    "url": "https://github.com/dotnet/eShop/pull/1101",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "dotnet/eShop#1100",
+    "title": "Bump CommunityToolkit.Aspire.Hosting.Ollama from 13.1.1 to 13.6.1",
+    "url": "https://github.com/dotnet/eShop/pull/1100",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "dotnet/eShop#1099",
+    "title": "Bump MSTest.Sdk from 4.0.2 to 4.5.3",
+    "url": "https://github.com/dotnet/eShop/pull/1099",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "dotnet/eShop#1098",
+    "title": "Bump the duende group with 4 updates",
+    "url": "https://github.com/dotnet/eShop/pull/1098",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "dotnet/eShop#1096",
+    "title": "Bump the grpc group with 3 updates",
+    "url": "https://github.com/dotnet/eShop/pull/1096",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "dotnet/eShop#1093",
+    "title": "Bump the aspire group with 9 updates",
+    "url": "https://github.com/dotnet/eShop/pull/1093",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "dotnet/eShop#1092",
+    "title": "Fix Dependabot EF grouping and major upgrade policy",
+    "url": "https://github.com/dotnet/eShop/pull/1092",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "dotnet/eShop#1090",
+    "title": "Update to .NET 11",
+    "url": "https://github.com/dotnet/eShop/pull/1090",
+    "structural": false,
+    "reasons": [
+      "src/ClientApp/ClientApp.csproj: removes dependency Microsoft.Maui.Controls.Compatibility",
+      "src/EventBus/EventBus.csproj: removes dependency Microsoft.Extensions.Options",
+      "src/HybridApp/HybridApp.csproj: removes dependency Microsoft.Maui.Controls.Compatibility",
+      "src/Ordering.Domain/Ordering.Domain.csproj: removes dependency System.Reflection.TypeExtensions"
+    ]
+  },
+  {
+    "id": "dotnet/eShop#1088",
+    "title": "Bump Scalar.AspNetCore from 2.17.10 to 2.21.0",
+    "url": "https://github.com/dotnet/eShop/pull/1088",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "dotnet/eShop#1084",
+    "title": "Bump the opentelemetry group with 5 updates",
+    "url": "https://github.com/dotnet/eShop/pull/1084",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "dotnet/eShop#1082",
+    "title": "Bump the microsoftextensions group with 8 updates",
+    "url": "https://github.com/dotnet/eShop/pull/1082",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "dotnet/eShop#1080",
+    "title": "Bump the aspnetcore group with 11 updates",
+    "url": "https://github.com/dotnet/eShop/pull/1080",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "dotnet/eShop#1078",
+    "title": "Update to Aspire 17.0 and refresh dependencies",
+    "url": "https://github.com/dotnet/eShop/pull/1078",
+    "structural": true,
+    "reasons": [
+      "src/Catalog.API/Catalog.API.csproj: adds dependency Aspire.Azure.AI.Extensions.OpenAI",
+      "src/Catalog.API/Catalog.API.csproj: removes dependency Aspire.Azure.AI.OpenAI",
+      "src/WebApp/WebApp.csproj: adds dependency Aspire.Azure.AI.Extensions.OpenAI",
+      "src/WebApp/WebApp.csproj: removes dependency Aspire.Azure.AI.OpenAI",
+      "src/eShop.AppHost/AppHost.cs: deployment file changed",
+      "src/eShop.AppHost/Extensions.cs: deployment file changed",
+      "src/eShop.AppHost/eShop.AppHost.csproj: adds dependency Aspire.Hosting.AppHost"
+    ]
+  },
+  {
+    "id": "dotnet/eShop#1074",
+    "title": "Bump Microsoft.Maui.Controls.Compatibility from 9.0.30 to 10.0.120",
+    "url": "https://github.com/dotnet/eShop/pull/1074",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "spring-petclinic/spring-petclinic-microservices#597",
+    "title": "Fix: Show validation feedback for invalid pet birth date",
+    "url": "https://github.com/spring-petclinic/spring-petclinic-microservices/pull/597",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "spring-petclinic/spring-petclinic-microservices#594",
+    "title": "Bump to Spring Boot 4.1.2, Spring Cloud 2025.1.4 and Spring AI 2.0.2",
+    "url": "https://github.com/spring-petclinic/spring-petclinic-microservices/pull/594",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "spring-petclinic/spring-petclinic-microservices#576",
+    "title": "Fix pet updates to use the path ID and remove ID from request DTOs",
+    "url": "https://github.com/spring-petclinic/spring-petclinic-microservices/pull/576",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "spring-petclinic/spring-petclinic-microservices#568",
+    "title": "Migrate from AngularJS to Vue.js for frontend components",
+    "url": "https://github.com/spring-petclinic/spring-petclinic-microservices/pull/568",
+    "structural": true,
+    "reasons": [
+      "spring-petclinic-api-gateway/pom.xml: adds dependency vue",
+      "spring-petclinic-api-gateway/pom.xml: adds dependency vue-router",
+      "spring-petclinic-api-gateway/pom.xml: adds dependency dompurify",
+      "spring-petclinic-api-gateway/pom.xml: removes dependency angularjs",
+      "spring-petclinic-api-gateway/pom.xml: removes dependency angular-ui-router",
+      "spring-petclinic-api-gateway/src/main/resources/static/scripts/genai/chat.js: stops calling /api/genai/chatclient",
+      "spring-petclinic-api-gateway/src/main/resources/static/scripts/owner-details/owner-details.controller.js: stops calling api/gateway/owners/",
+      "spring-petclinic-api-gateway/src/main/resources/static/scripts/owner-form/owner-form.controller.js: stops calling api/customer/owners/",
+      "spring-petclinic-api-gateway/src/main/resources/static/scripts/owner-form/owner-form.controller.js: stops calling api/customer/owners",
+      "spring-petclinic-api-gateway/src/main/resources/static/scripts/owner-list/owner-list.controller.js: stops calling api/customer/owners",
+      "spring-petclinic-api-gateway/src/main/resources/static/scripts/pet-form/pet-form.controller.js: stops calling api/customer/petTypes",
+      "spring-petclinic-api-gateway/src/main/resources/static/scripts/pet-form/pet-form.controller.js: stops calling api/customer/owners/",
+      "spring-petclinic-api-gateway/src/main/resources/static/scripts/vet-list/vet-list.controller.js: stops calling api/vet/vets"
+    ]
+  },
+  {
+    "id": "spring-petclinic/spring-petclinic-microservices#564",
+    "title": "Fix GenAI vector store loading from JAR",
+    "url": "https://github.com/spring-petclinic/spring-petclinic-microservices/pull/564",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "spring-petclinic/spring-petclinic-microservices#563",
+    "title": "Fix chaos-monkey support for Spring Boot 4",
+    "url": "https://github.com/spring-petclinic/spring-petclinic-microservices/pull/563",
+    "structural": true,
+    "reasons": [
+      "spring-petclinic-customers-service/pom.xml: adds dependency spring-boot-starter-restclient",
+      "spring-petclinic-genai-service/pom.xml: adds dependency spring-boot-starter-restclient",
+      "spring-petclinic-vets-service/pom.xml: adds dependency spring-boot-starter-restclient",
+      "spring-petclinic-visits-service/pom.xml: adds dependency spring-boot-starter-restclient"
+    ]
+  },
+  {
+    "id": "spring-petclinic/spring-petclinic-microservices#559",
+    "title": "Validate pet birthday",
+    "url": "https://github.com/spring-petclinic/spring-petclinic-microservices/pull/559",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "spring-petclinic/spring-petclinic-microservices#556",
+    "title": "fix(workflows): avoid require('@actions/github') in triage-pr script",
+    "url": "https://github.com/spring-petclinic/spring-petclinic-microservices/pull/556",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "spring-petclinic/spring-petclinic-microservices#555",
+    "title": "Bump Grafana to 11.4.0 and Prometheus to v3.1.0",
+    "url": "https://github.com/spring-petclinic/spring-petclinic-microservices/pull/555",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "spring-petclinic/spring-petclinic-microservices#545",
+    "title": "Add missing pet not found web test",
+    "url": "https://github.com/spring-petclinic/spring-petclinic-microservices/pull/545",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "spring-petclinic/spring-petclinic-microservices#543",
+    "title": "Bypass PR triage for spring-petclinic org members",
+    "url": "https://github.com/spring-petclinic/spring-petclinic-microservices/pull/543",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "spring-petclinic/spring-petclinic-microservices#539",
+    "title": "Auto-close invalid PRs and enforce PR template completion",
+    "url": "https://github.com/spring-petclinic/spring-petclinic-microservices/pull/539",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "spring-petclinic/spring-petclinic-microservices#520",
+    "title": "Fix README typos and broken links",
+    "url": "https://github.com/spring-petclinic/spring-petclinic-microservices/pull/520",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "spring-petclinic/spring-petclinic-microservices#519",
+    "title": "Fix Zipkin tracing for Spring Boot 4",
+    "url": "https://github.com/spring-petclinic/spring-petclinic-microservices/pull/519",
+    "structural": false,
+    "reasons": [
+      "spring-petclinic-api-gateway/pom.xml: adds dependency spring-boot-starter-zipkin",
+      "spring-petclinic-api-gateway/pom.xml: adds dependency context-propagation",
+      "spring-petclinic-api-gateway/pom.xml: removes dependency opentelemetry-exporter-zipkin",
+      "spring-petclinic-api-gateway/pom.xml: removes dependency micrometer-observation",
+      "spring-petclinic-api-gateway/pom.xml: removes dependency micrometer-tracing-bridge-brave",
+      "spring-petclinic-api-gateway/pom.xml: removes dependency zipkin-reporter-brave",
+      "spring-petclinic-customers-service/pom.xml: adds dependency spring-boot-starter-zipkin",
+      "spring-petclinic-customers-service/pom.xml: removes dependency opentelemetry-exporter-zipkin",
+      "spring-petclinic-customers-service/pom.xml: removes dependency micrometer-observation",
+      "spring-petclinic-customers-service/pom.xml: removes dependency micrometer-tracing-bridge-brave",
+      "spring-petclinic-customers-service/pom.xml: removes dependency zipkin-reporter-brave",
+      "spring-petclinic-genai-service/pom.xml: adds dependency spring-boot-starter-zipkin",
+      "spring-petclinic-genai-service/pom.xml: removes dependency opentelemetry-exporter-zipkin",
+      "spring-petclinic-genai-service/pom.xml: removes dependency micrometer-observation",
+      "spring-petclinic-genai-service/pom.xml: removes dependency micrometer-tracing-bridge-brave",
+      "spring-petclinic-genai-service/pom.xml: removes dependency zipkin-reporter-brave",
+      "spring-petclinic-vets-service/pom.xml: adds dependency spring-boot-starter-zipkin",
+      "spring-petclinic-vets-service/pom.xml: removes dependency opentelemetry-exporter-zipkin",
+      "spring-petclinic-vets-service/pom.xml: removes dependency micrometer-observation",
+      "spring-petclinic-vets-service/pom.xml: removes dependency micrometer-tracing-bridge-brave",
+      "spring-petclinic-vets-service/pom.xml: removes dependency zipkin-reporter-brave",
+      "spring-petclinic-visits-service/pom.xml: adds dependency spring-boot-starter-zipkin",
+      "spring-petclinic-visits-service/pom.xml: removes dependency opentelemetry-exporter-zipkin",
+      "spring-petclinic-visits-service/pom.xml: removes dependency micrometer-observation",
+      "spring-petclinic-visits-service/pom.xml: removes dependency micrometer-tracing-bridge-brave",
+      "spring-petclinic-visits-service/pom.xml: removes dependency zipkin-reporter-brave"
+    ]
+  },
+  {
+    "id": "spring-petclinic/spring-petclinic-microservices#513",
+    "title": "Update Spring Boot Admin to 4.0.2",
+    "url": "https://github.com/spring-petclinic/spring-petclinic-microservices/pull/513",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "spring-petclinic/spring-petclinic-microservices#500",
+    "title": "Bump to Spring Cloud 2025.1.0 (aka Oakwood) and Spring Boot 4",
+    "url": "https://github.com/spring-petclinic/spring-petclinic-microservices/pull/500",
+    "structural": true,
+    "reasons": [
+      "pom.xml: adds dependency datasource-micrometer-spring-boot",
+      "spring-petclinic-api-gateway/pom.xml: adds dependency spring-cloud-starter-gateway-server-webflux",
+      "spring-petclinic-api-gateway/pom.xml: adds dependency webjars-locator-lite",
+      "spring-petclinic-api-gateway/pom.xml: removes dependency spring-cloud-starter-gateway",
+      "spring-petclinic-api-gateway/pom.xml: removes dependency webjars-locator-core",
+      "spring-petclinic-customers-service/pom.xml: adds dependency spring-boot-starter-webmvc",
+      "spring-petclinic-customers-service/pom.xml: removes dependency spring-boot-starter-web",
+      "spring-petclinic-genai-service/pom.xml: adds dependency spring-ai-starter-model-openai",
+      "spring-petclinic-genai-service/pom.xml: adds dependency spring-ai-vector-store",
+      "spring-petclinic-genai-service/pom.xml: adds dependency spring-boot-starter-webmvc",
+      "spring-petclinic-genai-service/pom.xml: adds dependency spring-cloud-starter-gateway-server-webflux",
+      "spring-petclinic-genai-service/pom.xml: removes dependency spring-ai-openai-spring-boot-starter",
+      "spring-petclinic-genai-service/pom.xml: removes dependency spring-boot-starter-web",
+      "spring-petclinic-genai-service/pom.xml: removes dependency spring-cloud-starter-gateway",
+      "spring-petclinic-genai-service/src/main/java/org/springframework/samples/petclinic/genai/AIDataProvider.java: stops calling customers-service",
+      "spring-petclinic-vets-service/pom.xml: adds dependency spring-boot-starter-webmvc",
+      "spring-petclinic-vets-service/pom.xml: removes dependency spring-boot-starter-web",
+      "spring-petclinic-visits-service/pom.xml: adds dependency spring-boot-starter-webmvc",
+      "spring-petclinic-visits-service/pom.xml: removes dependency spring-boot-starter-web"
+    ]
+  },
+  {
+    "id": "spring-petclinic/spring-petclinic-microservices#499",
+    "title": "Fix Grafana port mapping docker compose",
+    "url": "https://github.com/spring-petclinic/spring-petclinic-microservices/pull/499",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "spring-petclinic/spring-petclinic-microservices#489",
+    "title": "Add support for genai-service in image push and tag scripts",
+    "url": "https://github.com/spring-petclinic/spring-petclinic-microservices/pull/489",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "spring-petclinic/spring-petclinic-microservices#447",
+    "title": "Remove the temporary JAVA_OPTS environment variable for tracing-server",
+    "url": "https://github.com/spring-petclinic/spring-petclinic-microservices/pull/447",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "spring-petclinic/spring-petclinic-microservices#446",
+    "title": "Update MySQL version to 8.4.5 LTS",
+    "url": "https://github.com/spring-petclinic/spring-petclinic-microservices/pull/446",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "saleor/saleor#20038",
+    "title": "build(deps): bump the all-github-action-updates group across 1 directory with 5 updates",
+    "url": "https://github.com/saleor/saleor/pull/20038",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "saleor/saleor#20034",
+    "title": "Release 3.23.50",
+    "url": "https://github.com/saleor/saleor/pull/20034",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "saleor/saleor#20031",
+    "title": "Fix password reset links expiring while the user has a session",
+    "url": "https://github.com/saleor/saleor/pull/20031",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "saleor/saleor#20030",
+    "title": "Fix deadlock between order line mutations and order price recalculation",
+    "url": "https://github.com/saleor/saleor/pull/20030",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "saleor/saleor#20029",
+    "title": "Allow target=\"_blank\" on EditorJS links by default (3.23 port of #20028)",
+    "url": "https://github.com/saleor/saleor/pull/20029",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "saleor/saleor#20028",
+    "title": "Allow target=\"_blank\" on EditorJS links by default",
+    "url": "https://github.com/saleor/saleor/pull/20028",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "saleor/saleor#20018",
+    "title": "Fix password reset links expiring while the user has a session",
+    "url": "https://github.com/saleor/saleor/pull/20018",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "saleor/saleor#20017",
+    "title": "Fix deadlock between order line mutations and order price recalculation",
+    "url": "https://github.com/saleor/saleor/pull/20017",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "saleor/saleor#20016",
+    "title": "build(deps): upgrade filelock and setuptools",
+    "url": "https://github.com/saleor/saleor/pull/20016",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "saleor/saleor#20014",
+    "title": "Release 3.23.49",
+    "url": "https://github.com/saleor/saleor/pull/20014",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "saleor/saleor#20013",
+    "title": "Keep MessageGroupId on retried Celery tasks and automatic checkout completion",
+    "url": "https://github.com/saleor/saleor/pull/20013",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "saleor/saleor#20010",
+    "title": "Keep MessageGroupId on retried Celery tasks and automatic checkout completion",
+    "url": "https://github.com/saleor/saleor/pull/20010",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "saleor/saleor#20009",
+    "title": "Fix product filters generating SQL that makes Postgres scan the catalogue ",
+    "url": "https://github.com/saleor/saleor/pull/20009",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "saleor/saleor#20007",
+    "title": "Release 3.23.48",
+    "url": "https://github.com/saleor/saleor/pull/20007",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "saleor/saleor#20006",
+    "title": "Type parameter modernisation",
+    "url": "https://github.com/saleor/saleor/pull/20006",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "saleor/saleor#20004",
+    "title": "build(deps): bump faker from 40.32.0 to 40.43.0",
+    "url": "https://github.com/saleor/saleor/pull/20004",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "saleor/saleor#20003",
+    "title": "build(deps): bump django-countries from 7.6.1 to 9.1.0",
+    "url": "https://github.com/saleor/saleor/pull/20003",
+    "structural": true,
+    "reasons": [
+      "saleor/graphql/schema.graphql: API contract changed"
+    ]
+  },
+  {
+    "id": "saleor/saleor#19998",
+    "title": "Fix product filters generating SQL that makes Postgres scan the catalogue",
+    "url": "https://github.com/saleor/saleor/pull/19998",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "saleor/saleor#19997",
+    "title": "build(semgrep): add rule matching unassigned queryset",
+    "url": "https://github.com/saleor/saleor/pull/19997",
+    "structural": false,
+    "reasons": []
+  },
+  {
+    "id": "saleor/saleor#19994",
+    "title": "Release 3.23.47",
+    "url": "https://github.com/saleor/saleor/pull/19994",
+    "structural": false,
+    "reasons": []
+  }
+]

@@ -33,6 +33,7 @@ export function Player({ graph, play, at, here, onStep, onPick, onShowStep, onOp
           <h2 className={sh.title}>{play.name}</h2>
           <p className={s.meta}>
             {play.kind === 'flow' ? 'Flow' : 'Path'} · {play.steps.length} steps{play.forks.length > 0 && ` · ${play.forks.length} fork${play.forks.length > 1 ? 's' : ''}`}
+            {play.stops && ' · partial'}
           </p>
         </div>
         <button className={sh.close} onClick={onClose} aria-label="Stop playing">
@@ -74,7 +75,14 @@ export function Player({ graph, play, at, here, onStep, onPick, onShowStep, onOp
           </button>
         )}
         {payload && <Payload payload={payload} open={innerWidth >= 900} lead={step.via?.back ? 'response' : undefined} />}
-        {at === last && <p className={s.note}>End of the {play.kind}.</p>}
+        {at === last &&
+          (play.stops ? (
+            <p className={s.stops}>
+              <strong>The journey goes on, unshown.</strong> {play.stops}
+            </p>
+          ) : (
+            <p className={s.note}>End of the {play.kind}.</p>
+          ))}
       </section>
 
       <section className={sh.section}>
@@ -105,6 +113,12 @@ export function Player({ graph, play, at, here, onStep, onPick, onShowStep, onOp
               </button>
             </li>
           ))}
+          {play.stops && (
+            <li className={s.unshown} aria-label="The journey goes on, unshown">
+              <span className={s.n}>…</span>
+              <span className={s.stepText}>Goes on, not shown in the code</span>
+            </li>
+          )}
         </ol>
       </section>
     </aside>

@@ -51,3 +51,7 @@
 }
 .option:hover { background: var(--panel); }
 .option[aria-pressed='true'] { border-color: var(--lamp-route); background: color-mix(in srgb, var(--lamp-route) 16%, transparent); }
+
+/* A flow cut where the code stopped showing it: the end is not the journey's end. */
+.stops { margin: 10px 0 0; padding: 8px 10px; border-left: 3px solid var(--lamp-route); background: color-mix(in srgb, var(--lamp-route) 10%, transparent); font-size: var(--text-sm); line-height: 1.45; color: var(--ink); }
+.unshown { display: flex; gap: 10px; align-items: center; padding: 6px 8px; color: var(--ink-2); font-size: var(--text-sm); font-style: italic; border-top: 1px dashed var(--line); }

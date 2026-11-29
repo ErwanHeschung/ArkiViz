@@ -7,11 +7,13 @@ import { join } from 'node:path';
 import type Anthropic from '@anthropic-ai/sdk';
 import { anthropic, openaiCompatible } from './agent/llm.ts';
 import type { Patch } from '@arkiviz/core';
-import { dependencies, deploymentShape, gate, parseDiff, serviceFamilies } from './agent/gate.ts';
+import { dependencies, deploymentFacts, deploymentShape, gate, parseDiff, serviceFamilies } from './agent/gate.ts';
 import { propose, redact } from './agent/propose.ts';
 import { readState, render } from './agent/comment.ts';
 import { runApply, runPropose, runSweep } from './agent/run.ts';
-import { missingLines } from './agent/draft.ts';
+import { runFlows, toFlow } from './agent/flows.ts';
+import { componentClues, missingLines, modules, parts } from './agent/draft.ts';
+import { load } from './load.ts';
 
 Object.assign(process.env, { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' });
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8', stdio: 'pipe' }).trim();
@@ -518,4 +520,242 @@ test('gate: moved dependencies, tool folders and Helm values', () => {
   assert.deepEqual(gate('', { before: ['src'], after: ['src', '.vscode', 'tests', 'docs'] }).reasons, []);
   assert.deepEqual(gate(diff('K8s/helm/values.yaml', ['affinity: {}', 'storageClassName: fast']), dirs).reasons, []);
   assert.deepEqual(gate(diff('K8s/helm/values.yaml', ['  repository: robotshop/rs-cart']), dirs).reasons, ['K8s/helm/values.yaml: deployment file changed']);
+});
+
+test("parts: crates, a multi-line import and a Go import block, not tests or dot folders", () => {
+  const dir = mkdtempSync(join(tmpdir(), 'arkiviz-parts-'));
+  const put = (f: string, text: string) => (mkdirSync(join(dir, f, '..'), { recursive: true }), writeFileSync(join(dir, f), text));
+  put('crates/api/Cargo.toml', '[package]\nname = "app-api"\n[dependencies]\napp_db = { workspace = true }\n');
+  put('crates/api/src/lib.rs', 'use app_db::Pool;\n');
+  put('crates/db/Cargo.toml', '[package]\nname = "app_db"\n');
+  put('web/package.json', '{ "name": "web", "dependencies": { "@acme/ui": "*" } }');
+  put('web/src/app.ts', "import {\n  Button,\n} from '@acme/ui/button';\n");
+  put('ui/package.json', '{ "name": "@acme/ui" }');
+  put('svc/go.mod', 'module example.com/svc\n');
+  put('svc/main.go', 'package main\n\nimport (\n\t"fmt"\n\t"example.com/lib/log"\n)\n');
+  put('lib/go.mod', 'module example.com/lib\n');
+  put('e2e/package.json', '{ "name": "e2e", "dependencies": { "web": "*" } }');
+  put('.tools/package.json', '{ "name": "tools", "dependencies": { "web": "*" } }');
+  git(dir, 'init', '-q');
+  git(dir, 'add', '.');
+  git(dir, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'x');
+  const out = parts(dir).join('\n');
+  assert.match(out, /crates\/api uses crates\/db \(app_db\): (Cargo\.toml, src\/lib\.rs|src\/lib\.rs, Cargo\.toml)/);
+  assert.match(out, /web uses ui \(@acme\/ui\)/);
+  assert.match(out, /svc uses lib \(example\.com\/lib\): main\.go/);
+  assert.doesNotMatch(out, /e2e|tools/);
+});
+
+test('deploymentFacts: a compose file with many anchors still reads, an alias bomb falls back to lines', () => {
+  const many = `x: &e { REDIS_URL: redis://cache:6379 }\nservices:\n${Array.from({ length: 150 }, (_, i) => `  s${i}: { image: app, environment: *e }`).join('\n')}\n`;
+  assert.ok(deploymentFacts(many)?.has('s149 env REDIS_URL=redis://cache:#'));
+  const bomb = `a: &a [x, x, x, x, x, x, x, x, x, x]\nb: &b [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a]\nc: &c [*b, *b, *b, *b, *b, *b, *b, *b, *b, *b]\nd: &d [*c, *c, *c, *c, *c, *c, *c, *c, *c, *c]\nservices: { s: { image: [*d, *d] } }\n`;
+  assert.equal(deploymentFacts(bomb), undefined);
+});
+
+test("a compose file in a tool's dot folder is a hint", () => {
+  const g = gate(diff('.ci/ad-server/docker-compose.yml', ['  ad:', '    image: samba-ad'], []), { before: [], after: [] }, {}, 50_000);
+  assert.equal(g.structural, false);
+  assert.match(g.reasons.join('\n'), /deployment file changed/);
+});
+
+test('gate: a multi-line import, a call or route over lines, a client of its own, a job on a timer', () => {
+  const reasons = (d: string) => gate(d, dirs).reasons;
+  assert.deepEqual(reasons(diff('src/pay.ts', ['import {', '  Kafka,', "} from 'kafkajs';"])), ['src/pay.ts: starts using kafkajs']);
+  assert.deepEqual(reasons(diff('src/cart.ts', ['  await axios.post(', "    '/api/refund',", '    body,', '  );'])), ['src/cart.ts: calls /api/refund']);
+  assert.deepEqual(reasons(diff('src/app.ts', ['router.post(', "  '/refund',", '  refund,', ');'])), ['src/app.ts: serves a new route /refund']);
+  assert.deepEqual(reasons(diff('src/cart.ts', ["  const r = await paymentsClient.post('/charges', body);"])), ['src/cart.ts: calls /charges']);
+  assert.deepEqual(reasons(diff('src/cart.ts', ["  return this.client.get('/users/' + id);"])), ['src/cart.ts: calls /users/']);
+  assert.deepEqual(reasons(diff('src/app.ts', ["api.get('/health', ok);"])), ['src/app.ts: serves a new route /health'], 'a bare api. is a server');
+  const job = gate(diff('src/Report.java', ['  @Scheduled(cron = "0 0 * * * *")']), dirs);
+  assert.deepEqual([job.reasons, job.structural], [['src/Report.java: runs on schedule 0 0 * * * *'], false], 'a hint, for the draft');
+  assert.deepEqual(reasons(diff('src/jobs.ts', ["cron.schedule('*/5 * * * *', sync);"])), ['src/jobs.ts: runs on schedule */5 * * * *']);
+});
+
+test('missingLines: a client of a named product, an address in a deployment env, a service that runs with no element', () => {
+  const yaml = [
+    'system: shop',
+    'containers:',
+    '  cart: { kind: service }',
+    '  orders: { kind: service }',
+    '  db: { kind: database, tech: PostgreSQL }',
+    '  cache: { kind: cache, tech: Redis }',
+    'relations:',
+    '  - { from: orders, to: db }',
+  ].join('\n');
+  assert.deepEqual(
+    missingLines(
+      ['cart/package.json: adds dependency stripe', 'cart/package.json: adds dependency pg', 'cart/package.json: adds dependency axios', 'orders/go.mod: adds dependency github.com/jackc/pgx/v5', 'orders/package.json: adds dependency @opentelemetry/exporter-trace-otlp-grpc'],
+      yaml,
+      ['service cart', 'cart env REDIS_URL=redis://cache:#', 'service mailer', 'service postgres', 'postgres image postgres', 'service jaeger', 'Deployment/orders', 'Deployment/orders env CART_ADDR=cart:#'],
+    ),
+    [
+      'cart → stripe: cart/package.json depends on stripe',
+      'cart → db: cart/package.json depends on pg',
+      'cart → cache: its deployment sets REDIS_URL to cache',
+      'mailer: runs in the deployment files, no element on the map',
+      'orders → cart: its deployment sets CART_ADDR to cart',
+    ],
+  );
+  // A single app owns its root manifest.
+  assert.deepEqual(missingLines(['package.json: adds dependency stripe'], 'system: x\ncontainers:\n  app: { kind: service }\n'), ['app → stripe: package.json depends on stripe']);
+});
+
+test('components: modules are the folders that receive or send, at most 8; a drafted component on no line or a crowded container is a clue', () => {
+  const text = modules([
+    'src/billing/routes.ts: serves a new route /invoices',
+    'src/billing/stripe.ts: starts using stripe',
+    'src/auth/login.ts: serves a new route /login',
+    'src/util/log.ts: new setting LOG_URL',
+    'src/util/fmt.ts: new setting X_URL',
+    ...Array.from({ length: 10 }, (_, i) => [`src/m${i}/a.ts: calls /x`, `src/m${i}/b.ts: publishes e${i}`]).flat(),
+  ]);
+  assert.match(text, /- src\/billing: 1 routes, 1 clients in routes\.ts, stripe\.ts/);
+  assert.doesNotMatch(text, /src\/auth|src\/util/, 'one route, or settings only: no module');
+  assert.equal(text.split('\n').filter((l) => l.startsWith('- ')).length, 8);
+  const yaml = [
+    'system: x',
+    'containers:',
+    '  api:',
+    '    components:',
+    ...Array.from({ length: 9 }, (_, i) => `      c${i}: {}`),
+    'relations:',
+    ...Array.from({ length: 8 }, (_, i) => `  - { from: api.c${i}, to: db }`),
+  ].join('\n');
+  assert.deepEqual(componentClues(yaml), ['api has 9 components: keep the 3 to 8 that receive or send across its edge', 'api.c8 is on no line: draw what it receives or sends, or leave it out']);
+});
+
+test('flows: journeys from the entry points, each step at a line of the code and on a relation; a step without one gets the retry', async () => {
+  const repo = codeRepo();
+  mkdirSync(join(repo, 'src', 'api'));
+  writeFileSync(join(repo, 'src', 'api', 'checkout.ts'), "import { router } from './router';\nrouter.post('/pay', PaymentHandler.pay);\nconst charge = () => stripeClient.post('/charges', body);\nconst flag = () => fraud.flag(charge);\n");
+  mkdirSync(join(repo, 'src', 'handlers'));
+  writeFileSync(join(repo, 'src', 'handlers', 'payment_handler.ts'), 'export const pay = () => ledger.write(entry);\nexport const no = 1;\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-qm', 'checkout');
+  const step = (evidence: string, branch?: string) => ({ from: 'api.checkout', to: 'stripe', label: 'charge card', evidence, ...(branch ? { branch } : {}) });
+  const llm = fake([
+    { flows: [{ id: 'Card Payment', name: 'Card payment', desc: 'pay by card', entries: ['e1'] }] },
+    { name: 'Card payment', desc: 'pay by card', steps: [step('src/api/checkout.ts:99')] },
+    { name: 'Card payment', desc: 'pay by card', steps: [step('src/api/checkout.ts:3'), { from: 'api.checkout', to: 'api.ledger', label: 'writes entry', evidence: 'src/handlers/payment_handler.ts:1', branch: 'Paid' }, { from: 'api.checkout', to: 'api.fraud', label: 'flag the charge', evidence: 'src/api/checkout.ts:4', branch: 'declined' }] },
+  ] as any);
+  const dry = await runFlows(repo, { dryRun: true });
+  assert.match(dry.text!, /e1: serves \/pay at src\/api\/checkout\.ts:2\n  near it: calls \/charges \(src\/api\/checkout\.ts:3\)/);
+  const out = await runFlows(repo, { llm: llm.client });
+  assert.deepEqual([out.written.map((f) => f.split('/').pop()), out.dropped], [['card-payment.yaml'], []]);
+  assert.equal(llm.sent.length, 3);
+  assert.match(JSON.stringify(llm.sent[1].messages), /--- src\/handlers\/payment_handler\.ts/, 'the handler the route names comes along');
+  assert.match(JSON.stringify(llm.sent[2].messages), /evidence .*src\/api\/checkout\.ts:99.* is not a file:line/);
+  const written = readFileSync(out.written[0]!, 'utf8');
+  assert.match(written, /note: src\/api\/checkout\.ts:3/);
+  assert.match(written, /branch:\n\s+paid:/);
+  await assert.rejects(runFlows(repo, { dryRun: true }), /already has flows/);
+});
+
+test('flows: a journey kept as far as it holds when a later step still fails after the retry', async () => {
+  const repo = codeRepo();
+  mkdirSync(join(repo, 'src', 'api'));
+  writeFileSync(join(repo, 'src', 'api', 'checkout.ts'), "router.post('/pay', pay);\nconst charge = () => stripeClient.post('/charges', body);\nconst entry = () => ledger.write(entry);\nconst z = 0;\n");
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-qm', 'checkout');
+  const steps = [
+    { from: 'api.checkout', to: 'stripe', label: 'charge card', evidence: 'src/api/checkout.ts:2 (stripeClient.post)' },
+    { from: 'api.checkout', to: 'api.ledger', label: 'writes entry', evidence: 'src/api/checkout.ts:3-4' },
+    { from: 'api.checkout', to: 'api.fraud', label: 'flag the charge', evidence: 'src/api/checkout.ts:99' },
+  ];
+  const flow = { name: 'Card payment', desc: 'pay by card', steps };
+  const llm = fake([{ flows: [{ id: 'pay', name: 'Card payment', desc: 'pay by card', entries: ['e1'] }] }, flow, flow] as any);
+  const out = await runFlows(repo, { llm: llm.client });
+  assert.deepEqual(out.dropped, []);
+  assert.match(out.cut[0]!, /^pay: kept the first 2 of 3 steps; step 3 .* is not a file:line/);
+  const written = readFileSync(out.written[0]!, 'utf8');
+  assert.match(written, /note: src\/api\/checkout\.ts:2\n/, 'the file:line the model wrapped in words');
+  assert.match(written, /stops: Next would be api\.checkout → api\.fraud \(flag the charge\)/, 'the map says the journey goes on');
+  assert.equal((await load([join(repo, '.arkiviz')])).issues.filter((i) => i.severity === 'error').length, 0);
+});
+
+test('badEvidence: the file:line in what the model wrote; one line shows one step; a route line shows the call in, not what follows; one journey', async () => {
+  const { badEvidence, cite, oneJourney } = await import('./agent/flows.ts');
+  assert.equal(cite('cmd/proxy/main.go:38-41 (RegisterCounterServiceHandlerFromEndpoint)'), 'cmd/proxy/main.go:38');
+  assert.equal(cite('corporate/urls.py:311, corporate/urls.py:316'), 'corporate/urls.py:311');
+  assert.equal(cite('e100: serves documents.create at server/routes/api/documents/documents.ts:1791'), 'server/routes/api/documents/documents.ts:1791');
+  assert.equal(cite('model.yaml'), undefined);
+  assert.equal(cite('apps/console/src/routes/(console)/project-[region]-[project]/settings/Section.svelte:97'), 'apps/console/src/routes/(console)/project-[region]-[project]/settings/Section.svelte:97');
+  assert.equal(cite('src/api/checkout.ts:2 (stripeClient.post)'), 'src/api/checkout.ts:2');
+  const repo = codeRepo();
+  mkdirSync(join(repo, 'src', 'shop'), { recursive: true });
+  writeFileSync(join(repo, 'src', 'shop', 'router.ts'), "router.post('/name', updateName);\nconst a = 1;\nconst b = 2;\nawait db.users.update({ name });\n");
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-qm', 'shop');
+  const flow = (...steps: [string, string, string, string][]) => ({ name: 'n', desc: 'd', steps: steps.map(([from, to, label, evidence]) => ({ from, to, label, evidence })) });
+  const ids = ['shop', 'postgres', 'web'];
+  assert.deepEqual(badEvidence(repo, flow(['web', 'shop', 'POST /name', 'src/shop/router.ts:1'], ['shop', 'postgres', 'update name', 'src/shop/router.ts:4']), ids), []);
+  assert.match(badEvidence(repo, flow(['web', 'shop', 'POST /name', 'src/shop/router.ts:1'], ['shop', 'postgres', 'update name', 'src/shop/router.ts:1']), ids)[0]!, /step 2 .*where shop serves a route/);
+  assert.match(badEvidence(repo, flow(['shop', 'postgres', 'update name', 'src/shop/router.ts:1']), ids)[0]!, /step 1 .*where shop serves a route/);
+  const gw = (...more: [string, string, string, string][]) =>
+    badEvidence(repo, flow(['web', 'gateway', 'POST /name', 'src/shop/router.ts:1'], ['gateway', 'shop', 'POST /name', 'src/shop/router.ts:1'], ...more), [...ids, 'gateway']);
+  assert.deepEqual(gw(), [], 'through a gateway (routing in its config), the route line shows both hops into shop');
+  assert.match(gw(['shop', 'postgres', 'update name', 'src/shop/router.ts:1'])[0]!, /^step 3 .*where shop serves a route/, 'not what shop does next');
+  assert.match(badEvidence(repo, flow(['web', 'gateway', 'POST /name', 'src/shop/router.ts:1'], ['gateway', 'postgres', 'x', 'src/shop/router.ts:4']), [...ids, 'gateway'])[0]!, /^step 1 .*where shop serves a route/, 'a gateway that passes it elsewhere');
+  assert.deepEqual(badEvidence(repo, flow(['web', 'shop.users', 'update name', 'src/shop/router.ts:4'], ['shop.users', 'postgres', 'update name', 'src/shop/router.ts:4'], ['postgres', 'shop.users', 'updated name', 'src/shop/router.ts:4']), ids), [], 'one line shows a hop, the one through it and the way back');
+  assert.match(badEvidence(repo, flow(['web', 'shop.users', 'update name', 'src/shop/router.ts:4'], ['web', 'postgres', 'update name', 'src/shop/router.ts:4']), ids)[0]!, /already shows step 1/, 'not chained');
+  const again = (n: number) => flow(...Array.from({ length: n }, (_, i): [string, string, string, string] => ['web', 'shop', `POST /x${i}`, `a.ts:${i + 1}`]));
+  assert.match(oneJourney(again(2))[0]!, /never goes past web → shop/, 'two routes, no journey');
+  assert.match(oneJourney(again(1))[0]!, /one step .* not a journey: start where the request comes in/);
+  assert.deepEqual(oneJourney(flow(['web', 'shop', 'POST /name', 'a.ts:1'], ['shop', 'postgres', 'update name', 'a.ts:2'], ['web', 'shop', 'POST /x', 'a.ts:3'])), []);
+  assert.match(oneJourney(again(3))[0]!, /starts over from web → shop 3 times/);
+});
+
+test('toFlow: a run of steps on outcomes is one branch block, the others stay in line', () => {
+  const s = (label: string, branch?: string) => ({ from: 'a', to: 'b', label, evidence: 'x.ts:1', branch });
+  assert.deepEqual(toFlow({ name: 'n', desc: 'd', steps: [s('1'), s('2', 'OK'), s('3', 'failed'), s('4')] }).steps, [
+    { from: 'a', to: 'b', label: '1', note: 'x.ts:1' },
+    { branch: { ok: [{ from: 'a', to: 'b', label: '2', note: 'x.ts:1' }], failed: [{ from: 'a', to: 'b', label: '3', note: 'x.ts:1' }] } },
+    { from: 'a', to: 'b', label: '4', note: 'x.ts:1' },
+  ]);
+  assert.deepEqual(toFlow({ name: 'n', desc: 'd', steps: [s('1'), s('2', 'post')] }).steps.map((x) => ('label' in x ? x.label : 'branch')), ['1', '2'], 'one outcome is no branch');
+});
+
+test('gate: a gRPC service served is a route, in Go, Python, Node, .NET, Java and Rust', () => {
+  const served = (path: string, line: string) => gate(diff(path, [line]), dirs).reasons;
+  assert.deepEqual(served('main.go', '\tpb.RegisterCheckoutServiceServer(srv, svc)'), ['main.go: serves a new route CheckoutService']);
+  assert.deepEqual(served('recommendation_server.py', '    demo_pb2_grpc.add_RecommendationServiceServicer_to_server(svc, server)'), ['recommendation_server.py: serves a new route RecommendationService']);
+  assert.deepEqual(served('index.js', 'server.addService(otelDemoPackage.oteldemo.PaymentService.service, { charge });'), ['index.js: serves a new route PaymentService']);
+  assert.deepEqual(served('Program.cs', 'app.MapGrpcService<CartService>();'), ['Program.cs: serves a new route CartService']);
+  assert.deepEqual(served('AdService.java', 'private static class AdServiceImpl extends AdServiceGrpc.AdServiceImplBase {'), ['AdService.java: serves a new route AdService']);
+  assert.deepEqual(served('Ad.java', '  private static class AdServiceImpl extends oteldemo.AdServiceGrpc.AdServiceImplBase {'), ['Ad.java: serves a new route AdService']);
+  assert.deepEqual(served('main.rs', '        .add_service(ShippingServiceServer::new(svc))'), ['main.rs: serves a new route ShippingService']);
+});
+
+test('gate: gRPC stubs generated from a contract are not code to read', () => {
+  assert.deepEqual(gate(diff('src/checkout/genproto/oteldemo/demo_grpc.pb.go', ['func RegisterCartServiceServer(s grpc.ServiceRegistrar, srv CartServiceServer) {']), dirs).reasons, []);
+  assert.deepEqual(gate(diff('src/reco/demo_pb2_grpc.py', ['def add_RecommendationServiceServicer_to_server(servicer, server):']), dirs).reasons, []);
+  assert.deepEqual(gate(diff('src/checkout/server.go', ['func RegisterCartServiceServer(s grpc.ServiceRegistrar) {']), dirs).reasons, []);
+});
+
+test('gate: routes in actix, Utopia, RPC-style Koa and a Django helper', () => {
+  const served = (path: string, lines: string[]) => gate(diff(path, lines), dirs).reasons;
+  assert.deepEqual(served('src/lib.rs', ['          .route("/icon", post().to(upload_site_icon))']), ['src/lib.rs: serves a new route /icon']);
+  assert.deepEqual(served('src/api.rs', ['#[get("/health")]']), ['src/api.rs: serves a new route /health']);
+  assert.deepEqual(served('app/account.php', ["Http::post('/v1/account')"]), ['app/account.php: serves a new route /v1/account']);
+  assert.deepEqual(served('server/documents.ts', ['router.post(', '  "documents.create",', '  auth(),']), ['server/documents.ts: serves a new route documents.create']);
+  assert.deepEqual(served('zproject/urls.py', ['    rest_path("realm/domains", GET=list_realm_domains),']), ['zproject/urls.py: serves a new route realm/domains']);
+  assert.deepEqual(served('src/app.ts', ["app.get('trust proxy')"]), [], 'a setting, not a route');
+});
+
+test('badEvidence: a line that exists but shows nothing of the step', async () => {
+  const repo = codeRepo();
+  writeFileSync(join(repo, 'src', 'pay.ts'), "import x from 'y';\nconst a = 1;\nconst b = 2;\nawait stripe.charges.create(card);\n");
+  git(repo, 'commit', '-qam', 'pay');
+  const { badEvidence } = await import('./agent/flows.ts');
+  const step = (evidence: string) => ({ name: 'n', desc: 'd', steps: [{ from: 'api.checkout', to: 'stripe', label: 'charge card', evidence }] });
+  assert.deepEqual(badEvidence(repo, step('src/pay.ts:4')), []);
+  assert.match(badEvidence(repo, step('src/pay.ts:1'))[0]!, /doesn't show "charge card"/);
+  assert.match(badEvidence(repo, step('src/pay.ts:9'))[0]!, /not a file:line/);
+});
+
+test('openaiCompatible: a server that read far less than was sent (Ollama past its context) is an error, not an answer', async () => {
+  const fetch = (async () => new Response(JSON.stringify({ choices: [{ message: { content: '{}' }, finish_reason: 'stop' }], usage: { prompt_tokens: 4096, completion_tokens: 5 } }))) as typeof globalThis.fetch;
+  const llm = openaiCompatible({ url: 'http://localhost:11434/v1', model: 'qwen3', fetch });
+  await assert.rejects(llm.ask({ system: ['s'], cached: 'x'.repeat(200_000), tail: 't' }), /server cut it.*num_ctx/);
 });
